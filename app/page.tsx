@@ -18,6 +18,9 @@ export default function Home() {
         <Button asChild variant="outline">
           <Link href="/tokens">Design tokens</Link>
         </Button>
+        <Button asChild variant="outline">
+          <Link href="/playground">Visualizer playground</Link>
+        </Button>
       </div>
     </main>
   );
