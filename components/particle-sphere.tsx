@@ -117,6 +117,12 @@ function startSphere(
   const ctx = canvas.getContext("2d")!;
   const style = buildStyle(theme);
   const trailColor = background ?? style.surface;
+  // A plain 24% fade stalls a few levels short of the panel (8-bit rounding) and leaves ghosts.
+  // So each frame pushes past the panel colour (dark: fade towards a darker grey; light: add a few
+  // levels, since nothing is lighter than white), then a lighten/darken pass snaps it back exactly.
+  // Dots are always lighter (dark) or darker (light) than the panel, so the snap never touches them.
+  const dark = theme === "dark";
+  const fadeColor = dark ? interpolateRgb(trailColor, "#000000")(0.3) : trailColor;
   const voice = voiceSignature(voiceId);
 
   let width = 0;
@@ -137,8 +143,18 @@ function startSphere(
   function draw(time: number, amplitude: number, bandStrength: number) {
     if (animated) {
       ctx.globalAlpha = TRAIL;
+      ctx.fillStyle = fadeColor;
+      ctx.fillRect(0, 0, width, height);
+      ctx.globalAlpha = 1;
+      if (!dark) {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = "rgb(4 4 4)";
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.globalCompositeOperation = dark ? "lighten" : "darken";
       ctx.fillStyle = trailColor;
       ctx.fillRect(0, 0, width, height);
+      ctx.globalCompositeOperation = "source-over";
     } else ctx.clearRect(0, 0, width, height);
 
     const radius = Math.min(width, height) * RADIUS;
@@ -237,6 +253,11 @@ function startSphere(
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (animated) {
+      // Resizing clears to transparent: start the trails from the opaque panel colour.
+      ctx.fillStyle = trailColor;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     // ponytail: 3 density steps; under 80px, 1,400 dots merge into a solid disc.
     const count = width < 80 ? 400 : width < 260 ? 1400 : 3400;
