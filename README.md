@@ -56,6 +56,5 @@ Then open [http://localhost:343](http://localhost:343).
 
 | Route | What it shows |
 | --- | --- |
-| `/` | Home |
-| `/tokens` | Design tokens: palette, type and components, in light and dark |
+| `/` | Studio: write text, pick a voice, generate speech |
 | `/playground` | The particle sphere on its own |
