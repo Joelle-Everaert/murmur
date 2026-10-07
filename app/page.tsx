@@ -1,27 +1,42 @@
-import Link from "next/link";
 import { LogoMark } from "@/components/logo-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Studio } from "./studio";
+
+const NAV = ["Studio", "Voices", "History"];
 
 export default function Home() {
   return (
-    <main className="page-container flex flex-1 flex-col px-4 py-8 sm:px-8">
-      <header className="flex items-center gap-3">
-        <LogoMark className="size-9" />
-        <span className="font-heading text-2xl font-medium tracking-tight">Murmur</span>
-        <div className="ml-auto">
-          <ThemeToggle />
+    <>
+      <header className="h-16 border-b">
+        <div className="page-container flex h-full items-center gap-8 px-4 sm:px-7">
+          <div className="flex items-center gap-2.5">
+            <LogoMark className="size-7" />
+            <span className="text-lg font-medium tracking-tight">Murmur</span>
+          </div>
+
+          <nav className="flex gap-1">
+            {NAV.map((item) => (
+              <span
+                key={item}
+                aria-current={item === "Studio" ? "page" : undefined}
+                className={cn(
+                  "rounded-full px-3.5 py-1.5 text-sm text-ink-2",
+                  item === "Studio" && "bg-line text-ink",
+                )}
+              >
+                {item}
+              </span>
+            ))}
+          </nav>
+
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </div>
       </header>
-      <div className="flex flex-1 flex-col items-start justify-center gap-6">
-        <h1 className="text-5xl">Mini Voice Studio</h1>
-        <Button asChild variant="outline">
-          <Link href="/tokens">Design tokens</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link href="/playground">Visualizer playground</Link>
-        </Button>
-      </div>
-    </main>
+
+      <Studio />
+    </>
   );
 }
