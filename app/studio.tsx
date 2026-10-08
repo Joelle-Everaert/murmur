@@ -6,6 +6,7 @@ import { ParticleSphere } from "@/components/particle-sphere";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { VoicePicker } from "@/components/voice-picker";
+import { DEFAULT_SETTINGS, VoiceSettingsCard } from "@/components/voice-settings";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
 import { VOICES, type Voice } from "@/lib/voices";
@@ -28,6 +29,7 @@ export function Studio() {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(VOICES[0]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const theme = useTheme();
 
   useEffect(() => {
@@ -74,7 +76,7 @@ export function Studio() {
         <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
           <DialogTrigger
             aria-label={`Voice: ${voice.name}. Change voice`}
-            className="group mt-4 flex cursor-pointer items-center gap-4 rounded-lg border bg-surface p-2.5 pr-3 text-left transition outline-none hover:-translate-y-0.5 hover:shadow-soft focus-visible:ring-1 focus-visible:ring-ink"
+            className="group mt-4 flex cursor-pointer items-center gap-4 rounded-lg border bg-surface p-2.5 pr-3 text-left transition-shadow duration-200 outline-none hover:shadow-around focus-visible:ring-1 focus-visible:ring-ink"
           >
             <span className="size-12 overflow-hidden rounded-sm bg-paper p-1">
               <ParticleSphere voiceId={voice.voice_id} theme={theme} live={false} />
@@ -96,6 +98,8 @@ export function Studio() {
             }}
           />
         </Dialog>
+
+        <VoiceSettingsCard value={settings} onChange={setSettings} />
 
         {/* No action yet: generation lands in a later ticket. */}
         <Button size="lg" disabled={!text.trim() || tooLong} className="mt-8 h-13 w-full text-base lg:mt-auto">
