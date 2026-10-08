@@ -48,13 +48,15 @@ export function Studio() {
 
   return (
     <main className="page-container grid flex-1 gap-7 px-4 py-7 sm:px-7 lg:grid-cols-[clamp(380px,36%,520px)_1fr]">
-      <section className="flex flex-col">
-        <p className="text-xs text-ink-2">New generation</p>
-        <h1 className="mt-1 text-[32px] leading-tight">
+      {/* min-w-0: otherwise the unwrapped chip row widens the grid column past the screen. */}
+      <section className="flex min-w-0 flex-col">
+        {/* Mobile opens on the stage, so the heading only stays for screen readers. */}
+        <p className="text-xs text-ink-2 max-lg:hidden">New generation</p>
+        <h1 className="mt-1 text-[32px] leading-tight max-lg:sr-only">
           Write something worth hearing.
         </h1>
 
-        <div className="mt-4 rounded-lg border bg-surface transition focus-within:border-ink">
+        <div className="mt-4 rounded-lg border bg-surface transition focus-within:border-ink max-lg:mt-0">
           <label
             htmlFor="text"
             className="block px-[18px] pt-4 text-xs text-ink-2"
@@ -77,7 +79,8 @@ export function Studio() {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        {/* Mobile: one scrolling row, running to the screen edge so the last chip is cut. */}
+        <div className="-mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-7 sm:px-7 lg:mx-0 lg:flex-wrap lg:px-0">
           {Object.entries(EXAMPLES).map(([label, example]) => (
             <Button
               key={label}
@@ -125,17 +128,20 @@ export function Studio() {
 
         <VoiceSettingsCard value={settings} onChange={setSettings} />
 
-        {/* No action yet: generation lands in a later ticket. */}
-        <Button
-          size="lg"
-          disabled={!text.trim() || tooLong}
-          className="mt-8 h-13 w-full text-base lg:mt-auto"
-        >
-          Generate speech
-        </Button>
+        {/* Mobile: pinned to the bottom of the screen while the column scrolls under it. */}
+        <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
+          {/* No action yet: generation lands in a later ticket. */}
+          <Button
+            size="lg"
+            disabled={!text.trim() || tooLong}
+            className="h-13 w-full text-base"
+          >
+            Generate speech
+          </Button>
+        </div>
       </section>
 
-      <section className="flex min-h-[480px] flex-col overflow-hidden rounded-lg border bg-surface">
+      <section className="flex min-h-[480px] flex-col overflow-hidden rounded-lg border bg-surface max-lg:order-first max-lg:min-h-0">
         {error ? (
           <StageError
             error={error}
@@ -152,7 +158,7 @@ export function Studio() {
               </span>
             </div>
 
-            <div className="relative flex-1">
+            <div className="relative flex-1 max-lg:h-60 max-lg:flex-none">
               <ParticleSphere
                 voiceId={voice.voice_id}
                 theme={theme}
@@ -176,7 +182,7 @@ export function Studio() {
                 variant="outline"
                 size="sm"
                 disabled
-                className="font-mono"
+                className="font-mono max-sm:hidden"
               >
                 1.0×
               </Button>
@@ -185,6 +191,7 @@ export function Studio() {
                 size="icon"
                 disabled
                 aria-label="Download"
+                className="max-sm:hidden"
               >
                 <DownloadIcon />
               </Button>
