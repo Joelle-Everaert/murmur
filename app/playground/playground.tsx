@@ -4,16 +4,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ParticleSphere, type SphereMode } from "@/components/particle-sphere";
 import { useTheme } from "@/lib/use-theme";
+import { fakeEnvelope } from "@/lib/voices";
 
 const MODES: SphereMode[] = ["idle", "generating", "playing"];
 const VOICES = ["Ada", "Bram", "Cleo", "Dov", "Esme"];
-
-// Fake speech: ~3 syllables a second, stress drifting slowly.
-function fakeEnvelope() {
-  const time = performance.now() / 1000;
-  const syllable = Math.max(0, Math.sin(time * Math.PI * 3.2)) ** 2;
-  return syllable * (0.35 + 0.65 * Math.abs(Math.sin(time * 0.9)));
-}
 
 function Toggle<T extends string>({ options, value, onChange }: { options: T[]; value: T; onChange: (value: T) => void }) {
   return (
