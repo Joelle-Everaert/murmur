@@ -1,6 +1,7 @@
 // No "use client": it takes a function prop, so it is always rendered from a client component.
 import { useEffect, useState } from "react";
 import { CheckIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { Loading, Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +28,8 @@ function formatSeconds(ms: number) {
 }
 
 type PickerProps = {
-  voices: Voice[];
+  // null while /api/voices is loading.
+  voices: Voice[] | null;
   current: Voice;
   onChoose: (voice: Voice) => void;
 };
@@ -65,7 +67,7 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
   }
 
   const search = query.trim().toLowerCase();
-  const shown = voices.filter(
+  const shown = (voices ?? []).filter(
     (voice) =>
       (category === "All" || voice.category === category) &&
       [voice.name, ...voice.labels].some((text) => text.toLowerCase().includes(search)),
@@ -169,7 +171,8 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
             </label>
           );
         })}
-        {shown.length === 0 && <p className="text-ink-2">No voices match your search.</p>}
+        {voices === null && <VoiceCardsLoading />}
+        {voices && shown.length === 0 && <p className="text-ink-2">No voices match your search.</p>}
       </div>
 
       <DialogFooter className="bg-surface">
@@ -179,5 +182,25 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
         <Button onClick={() => onChoose(selected)}>Use {selected.name}</Button>
       </DialogFooter>
     </>
+  );
+}
+
+// Mirrors a voice card: tile, name, labels and the Preview pill.
+export function VoiceCardsLoading() {
+  return (
+    <Loading label="Loading voices…">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="rounded-lg border bg-surface p-3">
+          <Skeleton className="h-32" />
+          <div className="mt-3 flex items-center gap-3 px-1">
+            <div className="flex-1 space-y-2 py-1">
+              <Skeleton className="h-3.5 w-1/3 rounded-full" />
+              <Skeleton className="h-2.5 w-2/3 rounded-full" />
+            </div>
+            <Skeleton className="h-8 w-22 rounded-full" />
+          </div>
+        </div>
+      ))}
+    </Loading>
   );
 }
