@@ -3,7 +3,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import { Studio } from "./studio";
 
-const NAV = ["Studio", "Voices", "History"];
+const NAV = ["Studio", "History"];
 
 export default function Home() {
   return (

@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDownIcon, DownloadIcon, PlayIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { DownloadIcon, PlayIcon } from "lucide-react";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { VoicePicker } from "@/components/voice-picker";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
+import { VOICES, type Voice } from "@/lib/voices";
 
 const LIMIT = 500;
 
@@ -20,11 +23,19 @@ const EXAMPLES = {
     "Breathe in slowly through your nose. Hold it for a moment. Now let it go, and feel your shoulders soften as the air leaves you.",
 };
 
-const VOICE = { id: "Ada", labels: ["British", "Warm", "Narration"] };
-
 export function Studio() {
   const [text, setText] = useState("");
+  const [voices, setVoices] = useState<Voice[]>([]);
+  const [voice, setVoice] = useState(VOICES[0]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const theme = useTheme();
+
+  useEffect(() => {
+    fetch("/api/voices")
+      .then((response) => response.json())
+      .then(setVoices);
+  }, []);
+
   const tooLong = text.length > LIMIT;
 
   return (
@@ -33,7 +44,7 @@ export function Studio() {
         <p className="text-xs text-ink-2">New generation</p>
         <h1 className="mt-1 text-[32px] leading-tight">Write something worth hearing.</h1>
 
-        <div className="mt-4 rounded-lg border bg-surface">
+        <div className="mt-4 rounded-lg border bg-surface transition focus-within:border-ink">
           <label htmlFor="text" className="block px-[18px] pt-4 text-xs text-ink-2">
             Text
           </label>
@@ -60,19 +71,31 @@ export function Studio() {
           ))}
         </div>
 
-        <div className="mt-4 flex items-center gap-4 rounded-lg border bg-surface p-2.5 pr-5">
-          <div className="size-12 overflow-hidden rounded-sm bg-paper p-1">
-            <ParticleSphere voiceId={VOICE.id} theme={theme} live={false} />
-          </div>
-          <div>
-            <p className="text-sm font-medium">{VOICE.id}</p>
-            <p className="text-xs text-ink-2">{VOICE.labels.join(" · ")}</p>
-          </div>
-          <button type="button" className="ml-auto flex items-center gap-2 text-sm text-ink-2 hover:text-ink">
-            Change
-            <ChevronDownIcon className="size-4" />
-          </button>
-        </div>
+        <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+          <DialogTrigger
+            aria-label={`Voice: ${voice.name}. Change voice`}
+            className="group mt-4 flex cursor-pointer items-center gap-4 rounded-lg border bg-surface p-2.5 pr-3 text-left transition outline-none hover:-translate-y-0.5 hover:shadow-soft focus-visible:ring-1 focus-visible:ring-ink"
+          >
+            <span className="size-12 overflow-hidden rounded-sm bg-paper p-1">
+              <ParticleSphere voiceId={voice.voice_id} theme={theme} live={false} />
+            </span>
+            <span>
+              <span className="block text-sm font-medium">{voice.name}</span>
+              <span className="block text-xs text-ink-2">{voice.labels.join(" · ")}</span>
+            </span>
+            <span className="mr-2 ml-auto text-sm text-ink-2 group-hover:text-ink">
+              Change
+            </span>
+          </DialogTrigger>
+          <VoicePicker
+            voices={voices}
+            current={voice}
+            onChoose={(chosen) => {
+              setVoice(chosen);
+              setPickerOpen(false);
+            }}
+          />
+        </Dialog>
 
         {/* No action yet: generation lands in a later ticket. */}
         <Button size="lg" disabled={!text.trim() || tooLong} className="mt-8 h-13 w-full text-base lg:mt-auto">
@@ -83,7 +106,7 @@ export function Studio() {
 
       <section className="flex min-h-[480px] flex-col overflow-hidden rounded-lg border bg-surface">
         <div className="flex items-center justify-between px-6 pt-5">
-          <span className="text-sm text-ink-2">{VOICE.id}</span>
+          <span className="text-sm text-ink-2">{voice.name}</span>
           <span className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">
             <span className="size-1.5 rounded-full bg-ink-3" />
             Ready
@@ -91,7 +114,7 @@ export function Studio() {
         </div>
 
         <div className="relative flex-1">
-          <ParticleSphere voiceId={VOICE.id} theme={theme} className="absolute inset-0" />
+          <ParticleSphere voiceId={voice.voice_id} theme={theme} className="absolute inset-0" />
         </div>
 
         <div className="flex items-center gap-4 border-t px-6 py-4 font-mono text-xs text-ink-2">
