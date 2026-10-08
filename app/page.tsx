@@ -9,7 +9,7 @@ export default function Home() {
   return (
     <>
       <header className="h-16 border-b">
-        <div className="page-container flex h-full items-center gap-8 px-4 sm:px-7">
+        <div className="page-container flex h-full items-center gap-4 px-4 sm:gap-8 sm:px-7">
           <div className="flex items-center gap-2.5">
             <LogoMark className="size-7" />
             <span className="text-lg font-medium tracking-tight">Murmur</span>
