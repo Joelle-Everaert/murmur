@@ -2,13 +2,12 @@
 
 // ponytail: temporary review page for the JO-53 states, delete once generation and history raise them for real.
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { EmptyHistory } from "@/components/empty-history";
 import { NotFoundMessage } from "@/components/not-found-message";
 import { StageError, type ApiError } from "@/components/stage-error";
-import { StateMessage } from "@/components/state-message";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { VoiceCardsLoading } from "@/components/voice-picker";
-import { Button } from "@/components/ui/button";
 
 const ERRORS: ApiError[] = [{ code: "network" }, { code: "unknown" }];
 
@@ -22,6 +21,8 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default function StatesPage() {
+  const router = useRouter();
+
   return (
     <main className="page-container px-4 py-8 sm:px-8">
       <header className="flex items-start gap-3">
@@ -36,16 +37,7 @@ export default function StatesPage() {
 
       <div className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         <Card label="empty history">
-          <StateMessage
-            title="No history yet"
-            actions={
-              <Button asChild variant="outline">
-                <Link href="/">Go to Studio</Link>
-              </Button>
-            }
-          >
-            Everything you generate lands here, ready to replay or download.
-          </StateMessage>
+          <EmptyHistory onGoToStudio={() => router.push("/")} />
         </Card>
 
         <Card label="loading voices">

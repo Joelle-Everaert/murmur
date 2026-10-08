@@ -1,5 +1,4 @@
-"use client";
-
+// No "use client": it takes a function prop, so it is always rendered from a client component.
 import { useEffect, useState } from "react";
 import { DownloadIcon, PlayIcon } from "lucide-react";
 import { ParticleSphere } from "@/components/particle-sphere";
@@ -28,7 +27,7 @@ const EXAMPLES = {
     "Breathe in slowly through your nose. Hold it for a moment. Now let it go, and feel your shoulders soften as the air leaves you.",
 };
 
-export function Studio() {
+export function Studio({ onGenerate }: { onGenerate: (text: string, voice: Voice) => void }) {
   const [text, setText] = useState("");
   const [voices, setVoices] = useState<Voice[] | null>(null);
   const [voice, setVoice] = useState(VOICES[0]);
@@ -130,10 +129,10 @@ export function Studio() {
 
         {/* Mobile: pinned to the bottom of the screen while the column scrolls under it. */}
         <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
-          {/* No action yet: generation lands in a later ticket. */}
           <Button
             size="lg"
             disabled={!text.trim() || tooLong}
+            onClick={() => onGenerate(text, voice)}
             className="h-13 w-full text-base"
           >
             Generate speech
