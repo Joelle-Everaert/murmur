@@ -53,6 +53,13 @@
   --radius-xl: calc(var(--radius) * 1.25);
   --radius-2xl: calc(var(--radius) * 1.5);
 
+  --animate-skeleton: skeleton 1.2s ease-in-out infinite alternate;
+  @keyframes skeleton {
+    to {
+      opacity: 0.6;
+    }
+  }
+
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
   --shadow-around: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0 20px rgb(0 0 0 / 0.08);
 }
