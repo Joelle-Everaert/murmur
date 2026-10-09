@@ -3,8 +3,8 @@ import { useEffect, useEffectEvent } from "react";
 import { StateMessage } from "@/components/state-message";
 import { Button } from "@/components/ui/button";
 
-// The typed codes the route handlers map ElevenLabs failures to. A bad key or an exhausted quota
-// is the site owner's problem, not the visitor's, so both surface as `unknown`.
+// What the visitor sees, not what the routes return: they forward ElevenLabs' own codes. A bad key or
+// missing credits is the site owner's problem, not the visitor's, so everything but `network` surfaces as `unknown`.
 export type ApiError = { code: "network" } | { code: "unknown"; message?: string };
 
 const RETRY_MS = 8000;

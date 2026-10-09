@@ -2,13 +2,15 @@ export type Voice = {
   voice_id: string;
   name: string;
   labels: string[];
-  category: string;
+  // The voice's use case from ElevenLabs, e.g. "Narrative story"; null when it has none.
+  category: string | null;
   preview_url: string | null;
 };
 
-export const CATEGORIES = ["Narration", "Conversational", "Characters", "Calm"];
+// Max characters per generation, checked by the editor and by /api/tts.
+export const LIMIT = 500;
 
-// ponytail: mock catalogue served by /api/voices, replaced by the real voices API later.
+// ponytail: mock voices behind MOCK_HISTORY and the Studio's first render, until generation fills the history with real voices.
 export const VOICES: Voice[] = [
   { voice_id: "ada", name: "Ada", labels: ["British", "Warm", "Narration"], category: "Narration", preview_url: "mock://ada" },
   { voice_id: "milo", name: "Milo", labels: ["American", "Deep", "Calm"], category: "Calm", preview_url: "mock://milo" },

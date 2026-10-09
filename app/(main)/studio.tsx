@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DownloadIcon, PlayIcon } from "lucide-react";
+import { DownloadIcon, PauseIcon, PlayIcon } from "lucide-react";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { StageError, type ApiError } from "@/components/stage-error";
 import { Button } from "@/components/ui/button";
@@ -11,11 +11,14 @@ import {
   DEFAULT_SETTINGS,
   VoiceSettingsCard,
 } from "@/components/voice-settings";
-import { cn } from "@/lib/utils";
+import { usePlayer } from "@/lib/use-player";
+import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
-import { VOICES, type Voice } from "@/lib/voices";
+import { LIMIT, VOICES, type Voice } from "@/lib/voices";
 
-const LIMIT = 500;
+const RATES = [1, 1.5, 2, 0.5];
+
+type Take = { url: string; voice: Voice };
 
 const EXAMPLES = {
   "Bedtime story":
@@ -34,17 +37,53 @@ export function Studio() {
   const [voice, setVoice] = useState(VOICES[0]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  // Set by the generate flow; until then nothing raises it.
   const [error, setError] = useState<ApiError | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [take, setTake] = useState<Take | null>(null);
+  const player = usePlayer();
   const theme = useTheme();
 
   useEffect(() => {
+    // ponytail: a failed load shows an empty picker; an error state for the voice list comes later.
     fetch("/api/voices")
-      .then((response) => response.json())
-      .then(setVoices);
+      .then((response) => (response.ok ? response.json() : []))
+      .catch(() => [])
+      .then((list: Voice[]) => {
+        setVoices(list);
+        // Swap the mock placeholder for a real voice, but keep a voice the user already chose.
+        if (list[0]) setVoice((current) => (current === VOICES[0] ? list[0] : current));
+      });
   }, []);
 
   const tooLong = text.length > LIMIT;
+  // The stage belongs to the take its player plays, so it keeps that take's voice until a new generation starts.
+  const stageVoice = take && !generating ? take.voice : voice;
+  const status = generating ? "generating" : player.playing ? "playing" : take ? "ready" : "empty";
+
+  async function generate() {
+    player.pause();
+    setError(null);
+    setGenerating(true);
+    try {
+      const response = await fetch("/api/tts", {
+        method: "POST",
+        body: JSON.stringify({ text, voice_id: voice.voice_id, ...settings }),
+      });
+      if (!response.ok) {
+        const { code } = await response.json().catch(() => ({}));
+        setError(code === "network" ? { code: "network" } : { code: "unknown" });
+        return;
+      }
+      // ponytail: object URLs are never revoked; fine for a session's takes, revoke them if the history gets a delete.
+      const url = URL.createObjectURL(await response.blob());
+      setTake({ url, voice });
+      player.load(url);
+    } catch {
+      setError({ code: "network" });
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   return (
     <main className="page-container grid flex-1 gap-7 px-4 py-7 sm:px-7 lg:grid-cols-[clamp(380px,36%,520px)_1fr]">
@@ -94,7 +133,14 @@ export function Studio() {
           ))}
         </div>
 
-        <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <Dialog
+          open={pickerOpen}
+          onOpenChange={(open) => {
+            // Voice previews would talk over the take.
+            if (open) player.pause();
+            setPickerOpen(open);
+          }}
+        >
           <DialogTrigger
             aria-label={`Voice: ${voice.name}. Change voice`}
             className="group mt-4 flex cursor-pointer items-center gap-4 rounded-lg border bg-surface p-2.5 pr-3 text-left transition-shadow duration-200 outline-none hover:shadow-around focus-visible:ring-1 focus-visible:ring-ink"
@@ -130,38 +176,63 @@ export function Studio() {
 
         {/* Mobile: pinned to the bottom of the screen while the column scrolls under it. */}
         <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
-          {/* No action yet: generation lands in a later ticket. */}
           <Button
             size="lg"
-            disabled={!text.trim() || tooLong}
+            disabled={!text.trim() || tooLong || generating}
+            onClick={generate}
             className="h-13 w-full text-base"
           >
-            Generate speech
+            {generating ? "Generating…" : "Generate speech"}
           </Button>
         </div>
       </section>
 
       <section className="flex min-h-[480px] flex-col overflow-hidden rounded-lg border bg-surface max-lg:order-first max-lg:min-h-0">
         {error ? (
-          <StageError
-            error={error}
-            // ponytail: retry only clears the error until the generate flow can re-run the request.
-            onRetry={() => setError(null)}
-          />
+          <StageError error={error} onRetry={generate} />
         ) : (
           <>
             <div className="flex items-center justify-between px-6 pt-5">
-              <span className="text-sm text-ink-2">{voice.name}</span>
-              <span className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">
-                <span className="size-1.5 rounded-full bg-ink-3" />
-                Ready
+              <span className="text-sm text-ink-2">{stageVoice.name}</span>
+              <span
+                role="status"
+                className={cn(
+                  "flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs",
+                  status === "playing" && "border-cobalt text-cobalt",
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    status === "empty" && "border border-ink-3",
+                    status === "generating" && "animate-pulse bg-ink motion-reduce:animate-none",
+                    status === "ready" && "bg-ink",
+                    status === "playing" && "animate-pulse bg-cobalt motion-reduce:animate-none",
+                  )}
+                />
+                {status === "empty" && "No take yet"}
+                {status === "generating" && "Generating…"}
+                {/* The times are hidden from screen readers so the live region doesn't announce every tick. */}
+                {status === "ready" && (
+                  <>
+                    Ready
+                    {player.duration > 0 && <span aria-hidden className="font-mono">· {formatSeconds(player.duration)}</span>}
+                  </>
+                )}
+                {status === "playing" && (
+                  <>
+                    Playing <span aria-hidden className="font-mono">{formatSeconds(player.time)}</span>
+                  </>
+                )}
               </span>
             </div>
 
             <div className="relative flex-1 max-lg:h-60 max-lg:flex-none">
               <ParticleSphere
-                voiceId={voice.voice_id}
+                voiceId={stageVoice.voice_id}
                 theme={theme}
+                mode={generating ? "generating" : player.playing ? "playing" : "idle"}
+                getAmplitude={player.getAmplitude}
                 className="absolute inset-0"
               />
             </div>
@@ -170,31 +241,41 @@ export function Studio() {
               <Button
                 variant="outline"
                 size="icon-lg"
-                disabled
-                aria-label="Play"
+                disabled={!take}
+                onClick={() => (player.playing ? player.pause() : take && player.play(take.url))}
+                aria-label={player.playing ? "Pause" : "Play"}
               >
-                <PlayIcon className="fill-current" />
+                {player.playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
               </Button>
-              <span>0:00</span>
-              <div className="h-0.5 flex-1 bg-line" />
-              <span>-:--</span>
+              <span>{formatSeconds(player.time)}</span>
+              <div className="h-0.5 flex-1 bg-line">
+                <div
+                  className="h-full bg-cobalt transition-[width] duration-300 ease-linear"
+                  style={{ width: `${player.duration ? (player.time / player.duration) * 100 : 0}%` }}
+                />
+              </div>
+              <span>{take && player.duration ? formatSeconds(player.duration) : "-:--"}</span>
               <Button
                 variant="outline"
                 size="sm"
-                disabled
+                disabled={!take}
+                onClick={() => player.setRate(RATES[(RATES.indexOf(player.rate) + 1) % RATES.length])}
+                aria-label={`Playback speed ${player.rate}×`}
                 className="font-mono max-sm:hidden"
               >
-                1.0×
+                {player.rate.toFixed(1)}×
               </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                disabled
-                aria-label="Download"
-                className="max-sm:hidden"
-              >
-                <DownloadIcon />
-              </Button>
+              {take ? (
+                <Button asChild variant="outline" size="icon" className="max-sm:hidden">
+                  <a href={take.url} download={`murmur-${take.voice.name.split(" ")[0].toLowerCase()}.mp3`} aria-label="Download">
+                    <DownloadIcon />
+                  </a>
+                </Button>
+              ) : (
+                <Button variant="outline" size="icon" disabled aria-label="Download" className="max-sm:hidden">
+                  <DownloadIcon />
+                </Button>
+              )}
             </div>
           </>
         )}

@@ -1,5 +1,5 @@
 // No "use client": it takes a function prop, so it is always rendered from a client component.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CheckIcon, ChevronDownIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
 import { Loading, Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
@@ -12,15 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
-import { CATEGORIES, fakeEnvelope, type Voice } from "@/lib/voices";
-
-// ponytail: preview is simulated with a timer until preview_url points at real audio.
-const PREVIEW_MS = 6000;
-const TICK_MS = 250;
-
-type Preview = { voiceId: string; remaining: number };
+import type { Voice } from "@/lib/voices";
 
 type PickerProps = {
   // null while /api/voices is loading.
@@ -50,25 +45,25 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
   const [selected, setSelected] = useState(current);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
+  const player = usePlayer();
   const theme = useTheme();
-  const previewId = preview?.voiceId;
+  const previewId = player.playing ? previewVoiceId : null;
+  const remaining = player.duration - player.time;
   // The live tile fades its trails into the tile colour. Previews only start from a user action, so this never runs on the server.
   const paper = previewId ? getComputedStyle(document.documentElement).getPropertyValue("--paper") : undefined;
-  useEffect(() => {
-    if (!previewId) return;
-    const tick = setInterval(
-      () => setPreview((active) => (active && active.remaining > TICK_MS ? { ...active, remaining: active.remaining - TICK_MS } : null)),
-      TICK_MS,
-    );
-    return () => clearInterval(tick);
-  }, [previewId]);
 
   function togglePreview(voice: Voice) {
     if (!voice.preview_url) return;
-    setPreview(previewId === voice.voice_id ? null : { voiceId: voice.voice_id, remaining: PREVIEW_MS });
+    if (previewId === voice.voice_id) return player.pause();
+    setPreviewVoiceId(voice.voice_id);
+    void player.play(voice.preview_url);
   }
 
+  const categories = [
+    "All",
+    ...new Set((voices ?? []).flatMap((voice) => voice.category ?? []).toSorted()),
+  ];
   const search = query.trim().toLowerCase();
   const shown = (voices ?? []).filter(
     (voice) =>
@@ -107,13 +102,13 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
             aria-label="Category"
             className="h-full appearance-none rounded-full bg-transparent pr-9 pl-4 text-sm outline-none"
           >
-            {["All", ...CATEGORIES].map((option) => (
+            {categories.map((option) => (
               <option key={option}>{option}</option>
             ))}
           </select>
           <ChevronDownIcon className="pointer-events-none absolute right-3.5 size-4 text-ink-2" />
         </label>
-        {["All", ...CATEGORIES].map((option) => (
+        {categories.map((option) => (
           <Button
             key={option}
             size="sm"
@@ -157,7 +152,7 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
                   theme={theme}
                   live={isPreviewing}
                   mode={isPreviewing ? "playing" : "idle"}
-                  getAmplitude={fakeEnvelope}
+                  getAmplitude={player.getAmplitude}
                   background={paper}
                 />
                 {isSelected && (
@@ -171,7 +166,7 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
                   <p className="font-medium max-sm:text-sm">{voice.name}</p>
                   {isPreviewing && (
                     <p className="truncate font-mono text-xs text-cobalt sm:hidden">
-                      Previewing · {formatSeconds(preview?.remaining ?? 0)}
+                      Previewing · {formatSeconds(remaining)}
                     </p>
                   )}
                   <p className={cn("truncate text-xs text-ink-2", isPreviewing && "max-sm:hidden")}>
@@ -193,7 +188,7 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
                     {isPreviewing ? (
                       <>
                         <PauseIcon className="fill-current" />
-                        <span className="font-mono max-sm:hidden">{formatSeconds(preview?.remaining ?? 0)}</span>
+                        <span className="font-mono max-sm:hidden">{formatSeconds(remaining)}</span>
                       </>
                     ) : (
                       <>
