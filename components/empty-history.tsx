@@ -1,14 +1,14 @@
-// No "use client": it takes a function prop, so it is always rendered from a client component.
+import Link from "next/link";
 import { StateMessage } from "@/components/state-message";
 import { Button } from "@/components/ui/button";
 
-export function EmptyHistory({ onGoToStudio }: { onGoToStudio: () => void }) {
+export function EmptyHistory() {
   return (
     <StateMessage
       title="No history yet"
       actions={
-        <Button variant="outline" onClick={onGoToStudio}>
-          Go to Studio
+        <Button asChild variant="outline">
+          <Link href="/">Go to Studio</Link>
         </Button>
       }
     >

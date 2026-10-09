@@ -2,7 +2,6 @@
 
 // ponytail: temporary review page for the JO-53 states, delete once generation and history raise them for real.
 import type { ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { EmptyHistory } from "@/components/empty-history";
 import { NotFoundMessage } from "@/components/not-found-message";
 import { StageError, type ApiError } from "@/components/stage-error";
@@ -21,8 +20,6 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default function StatesPage() {
-  const router = useRouter();
-
   return (
     <main className="page-container px-4 py-8 sm:px-8">
       <header className="flex items-start gap-3">
@@ -37,7 +34,7 @@ export default function StatesPage() {
 
       <div className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         <Card label="empty history">
-          <EmptyHistory onGoToStudio={() => router.push("/")} />
+          <EmptyHistory />
         </Card>
 
         <Card label="loading voices">

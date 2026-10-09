@@ -1,5 +1,6 @@
-// No "use client": it takes a function prop, so it is always rendered from a client component.
-import { useEffect, useState } from "react";
+"use client";
+
+import { useEffect, useLayoutEffect, useState } from "react";
 import { ChevronDownIcon, DownloadIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
 import { EmptyHistory } from "@/components/empty-history";
 import { ParticleSphere } from "@/components/particle-sphere";
@@ -44,16 +45,19 @@ function dayLabel(time: number) {
   return DAY.format(time);
 }
 
-export function History({ items, onGoToStudio }: { items: HistoryItem[]; onGoToStudio: () => void }) {
+export function History({ items }: { items: HistoryItem[] }) {
   const [query, setQuery] = useState("");
   const [voiceId, setVoiceId] = useState("all");
   const [playback, setPlayback] = useState<Playback | null>(null);
+  // ponytail: read once per mount, but Cache Components keeps this page alive between visits, so it goes stale once generation adds rows; refresh it on show then.
   const [since] = useState(() => lastVisit);
   const theme = useTheme();
 
-  useEffect(
+  // Runs when Cache Components hides the page: leaving History stops the replay instead of freezing it mid-way.
+  useLayoutEffect(
     () => () => {
       lastVisit = Date.now();
+      setPlayback(null);
     },
     [],
   );
@@ -82,7 +86,7 @@ export function History({ items, onGoToStudio }: { items: HistoryItem[]; onGoToS
     <main className="page-container flex flex-1 flex-col px-4 py-7 sm:px-7">
       <div className="flex flex-1 flex-col rounded-lg border bg-surface p-2 sm:p-3">
         {items.length === 0 ? (
-          <EmptyHistory onGoToStudio={onGoToStudio} />
+          <EmptyHistory />
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-4 px-2 pt-3 sm:px-4 sm:pt-4">
