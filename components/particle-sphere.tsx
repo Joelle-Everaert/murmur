@@ -164,7 +164,7 @@ function startSphere(
     const sinYaw = Math.sin(yaw.current);
     const cosPitch = Math.cos(PITCH);
     const sinPitch = Math.sin(PITCH);
-    const baseDotSize = width < 260 ? 0.95 : 1.35;
+    const baseDotSize = width < 36 ? 0.7 : width < 260 ? 0.95 : 1.35;
     const { seed } = voice;
     const bandY = ((time / BAND_PERIOD) % 1) * 2.8 - 1.4; // starts and ends off the sphere
     const breath = 0.015 * Math.sin(time * 1.05); // ~6s cycle
@@ -259,8 +259,8 @@ function startSphere(
       ctx.fillRect(0, 0, width, height);
     }
 
-    // ponytail: 3 density steps; under 80px, 1,400 dots merge into a solid disc.
-    const count = width < 80 ? 400 : width < 260 ? 1400 : 3400;
+    // ponytail: 4 density steps; any denser and the dots merge into a solid disc at that size.
+    const count = width < 36 ? 160 : width < 80 ? 400 : width < 260 ? 1400 : 3400;
     if (count * 3 !== points.length) {
       points = fibonacciSphere(count);
       [dotX, dotY, dotSize, dotOpacity, dotDepth] = Array.from(

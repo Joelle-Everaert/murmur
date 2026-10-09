@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
+import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
 import { CATEGORIES, fakeEnvelope, type Voice } from "@/lib/voices";
 
@@ -21,11 +21,6 @@ const PREVIEW_MS = 6000;
 const TICK_MS = 250;
 
 type Preview = { voiceId: string; remaining: number };
-
-function formatSeconds(ms: number) {
-  const seconds = Math.ceil(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
 
 type PickerProps = {
   // null while /api/voices is loading.
