@@ -48,7 +48,16 @@ export function Studio() {
   const tooLong = text.length > LIMIT;
   // The stage belongs to the speech its player plays, so it keeps that speech's voice until a new generation starts.
   const stageVoice = speech && !generating ? speech.voice : voice;
-  const status = generating ? "generating" : player.playing ? "playing" : speech ? "ready" : "empty";
+  const voicesLoading = !stageVoice && voices.isPending;
+  const status = voicesLoading
+    ? "loading"
+    : generating
+      ? "generating"
+      : player.playing
+        ? "playing"
+        : speech
+          ? "ready"
+          : "empty";
 
   async function generateSpeech() {
     if (!voice) return;
@@ -175,7 +184,9 @@ export function Studio() {
         ) : (
           <>
             <div className="flex items-center justify-between px-6 pt-5">
-              <span className="text-sm text-ink-2">{stageVoice?.name}</span>
+              <span className="text-sm text-ink-2">
+                {stageVoice?.name ?? (voicesLoading && <Skeleton className="h-3.5 w-24 rounded-full" />)}
+              </span>
               <Status status={status} time={player.time} duration={player.duration} />
             </div>
 
@@ -183,7 +194,7 @@ export function Studio() {
               <ParticleSphere
                 voiceId={stageVoice?.voice_id ?? ""}
                 theme={theme}
-                mode={generating ? "generating" : player.playing ? "playing" : "idle"}
+                mode={voicesLoading ? "loading" : generating ? "generating" : player.playing ? "playing" : "idle"}
                 getAmplitude={player.getAmplitude}
                 className="absolute inset-0"
               />

@@ -6,7 +6,7 @@ import { ParticleSphere, type SphereMode } from "@/components/particle-sphere";
 import { useTheme } from "@/lib/use-theme";
 import { fakeEnvelope } from "@/lib/voices";
 
-const MODES: SphereMode[] = ["idle", "generating", "playing"];
+const MODES: SphereMode[] = ["loading", "idle", "generating", "playing"];
 const VOICES = ["Ada", "Bram", "Cleo", "Dov", "Esme"];
 
 function Toggle<T extends string>({ options, value, onChange }: { options: T[]; value: T; onChange: (value: T) => void }) {

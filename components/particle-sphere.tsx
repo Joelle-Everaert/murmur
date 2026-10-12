@@ -29,13 +29,14 @@ const COLORS = {
   },
 } as const;
 
-const SPEED = { idle: 0.16, generating: 0.3 }; // rad/s
+const SPEED = { loading: 0.03, idle: 0.16, generating: 0.3 }; // rad/s
 const START_YAW = 0.5; // rad
 const PITCH = 0.38; // rad around x, so a pole doesn't face the viewer
 const CAMERA = 3.3; // distance in sphere radii
 const RADIUS = 0.31; // × the canvas's shorter side
 const TRAIL = 0.24; // panel colour laid over each frame instead of clearing
 const BAND_PERIOD = 1.9; // s, pole to pole
+const SHIMMER_PERIOD = 1.9; // s, edge to edge
 const FOLLOW = 0.16; // amplitude follow rate per frame, ≈100ms at 60fps
 const STEPS = 16; // colour ramp resolution, per axis
 
@@ -65,6 +66,27 @@ function fibonacciSphere(count: number) {
   return points;
 }
 
+// The loading look as SVG paths, one per depth layer: the server can render it, a canvas stays blank until
+// the page hydrates. Same projection as the engine's first frame; 100 viewBox units = the shorter side.
+const GHOST_LAYERS = 4;
+const GHOST_PATHS = (() => {
+  const points = fibonacciSphere(3400);
+  const { aspect } = voiceSignature("");
+  const layers: string[] = Array.from({ length: GHOST_LAYERS }, () => "");
+  for (let i = 0; i < points.length / 3; i++) {
+    const rotatedX = points[i * 3] * aspect * Math.cos(START_YAW) + points[i * 3 + 2] * Math.sin(START_YAW);
+    const rotatedZ = -points[i * 3] * aspect * Math.sin(START_YAW) + points[i * 3 + 2] * Math.cos(START_YAW);
+    const tiltedY = points[i * 3 + 1] * Math.cos(PITCH) - rotatedZ * Math.sin(PITCH);
+    const tiltedZ = points[i * 3 + 1] * Math.sin(PITCH) + rotatedZ * Math.cos(PITCH);
+    const perspective = CAMERA / (CAMERA - tiltedZ);
+    const layer = Math.min(GHOST_LAYERS - 1, Math.floor(((tiltedZ + 1) / 2) * GHOST_LAYERS));
+    const x = (rotatedX * perspective * RADIUS * 100).toFixed(1);
+    const y = (-tiltedY * perspective * RADIUS * 100).toFixed(1);
+    layers[layer] += `M${x} ${y}h0`;
+  }
+  return layers;
+})();
+
 // D3: tunable mappings, built once per theme.
 function buildStyle(theme: Theme) {
   const colors = COLORS[theme];
@@ -86,14 +108,28 @@ function buildStyle(theme: Theme) {
   };
 }
 
+type Look = { theme: Theme; voiceId: string; background?: string };
+
+function deriveLook({ theme, voiceId, background }: Look) {
+  const style = buildStyle(theme);
+  const trailColor = background ?? style.surface;
+  // A plain 24% fade stalls a few levels short of the panel (8-bit rounding) and leaves ghosts.
+  // So each frame pushes past the panel colour (dark: fade towards a darker grey; light: add a few
+  // levels, since nothing is lighter than white), then a lighten/darken pass snaps it back exactly.
+  // Dots are always lighter (dark) or darker (light) than the panel, so the snap never touches them.
+  const dark = theme === "dark";
+  const fadeColor = dark ? interpolateRgb(trailColor, "#000000")(0.3) : trailColor;
+  return { style, trailColor, dark, fadeColor, voice: voiceSignature(voiceId) };
+}
+
 type SphereOptions = {
-  theme: Theme;
-  voiceId: string;
   /** false draws one still frame on each resize. */
   animated: boolean;
-  background?: string;
+  /** Theme, voice and panel colour, read each frame: restarting the engine would blank the canvas. */
+  readLook: () => Look;
   speed: MotionValue<number>;
   band: MotionValue<number>;
+  ghost: MotionValue<number>;
   /** Rotation, kept by the caller so a restart (theme, voice) doesn't jump. */
   yaw: { current: number };
   /** Target amplitude for this frame, 0 when not playing. */
@@ -103,27 +139,11 @@ type SphereOptions = {
 // The canvas engine, no React: draws until the returned function stops it.
 function startSphere(
   canvas: HTMLCanvasElement,
-  {
-    theme,
-    voiceId,
-    animated,
-    background,
-    speed,
-    band,
-    yaw,
-    readAmplitude,
-  }: SphereOptions,
+  { animated, readLook, speed, band, ghost, yaw, readAmplitude }: SphereOptions,
 ) {
   const ctx = canvas.getContext("2d")!;
-  const style = buildStyle(theme);
-  const trailColor = background ?? style.surface;
-  // A plain 24% fade stalls a few levels short of the panel (8-bit rounding) and leaves ghosts.
-  // So each frame pushes past the panel colour (dark: fade towards a darker grey; light: add a few
-  // levels, since nothing is lighter than white), then a lighten/darken pass snaps it back exactly.
-  // Dots are always lighter (dark) or darker (light) than the panel, so the snap never touches them.
-  const dark = theme === "dark";
-  const fadeColor = dark ? interpolateRgb(trailColor, "#000000")(0.3) : trailColor;
-  const voice = voiceSignature(voiceId);
+  let look = readLook();
+  let { style, trailColor, dark, fadeColor, voice } = deriveLook(look);
 
   let width = 0;
   let height = 0;
@@ -140,7 +160,21 @@ function startSphere(
   let lastFrame = performance.now();
   let smoothedAmplitude = 0;
 
-  function draw(time: number, amplitude: number, bandStrength: number) {
+  function draw(time: number, amplitude: number, bandStrength: number, ghostStrength: number) {
+    // Hides the server-rendered stand-in, now that the canvas shows the sphere.
+    canvas.dataset.started = "";
+    const next = readLook();
+    if (next.theme !== look.theme || next.voiceId !== look.voiceId || next.background !== look.background) {
+      // The trail snap only pulls towards the panel from one side, so a new panel colour starts from a clean fill.
+      const newPanel = next.theme !== look.theme || next.background !== look.background;
+      look = next;
+      ({ style, trailColor, dark, fadeColor, voice } = deriveLook(look));
+      if (newPanel && animated) {
+        ctx.fillStyle = trailColor;
+        ctx.fillRect(0, 0, width, height);
+      }
+    }
+
     if (animated) {
       ctx.globalAlpha = TRAIL;
       ctx.fillStyle = fadeColor;
@@ -167,6 +201,7 @@ function startSphere(
     const baseDotSize = width < 36 ? 0.7 : width < 260 ? 0.95 : 1.35;
     const { seed } = voice;
     const bandY = ((time / BAND_PERIOD) % 1) * 2.8 - 1.4; // starts and ends off the sphere
+    const shimmerAt = ((time / SHIMMER_PERIOD) % 1) * 3.6 - 1.8; // same, along the diagonal
     const breath = 0.015 * Math.sin(time * 1.05); // ~6s cycle
 
     for (let i = 0; i < points.length / 3; i++) {
@@ -179,7 +214,7 @@ function startSphere(
         Math.sin(2.7 * x + time * 0.6 + seed) *
         Math.sin(3.1 * y - time * 0.45 + seed * 0.7) *
         Math.sin(2.9 * z + time * 0.5);
-      let distance = 1 + 0.07 * voice.wobble * swell + breath;
+      let distance = 1 + 0.07 * voice.wobble * swell * (1 - ghostStrength) + breath;
 
       // Generating: gaussian band sweeping pole to pole, raised 4.5%.
       const inBand = bandStrength * Math.exp(-((y - bandY) ** 2) / 0.03);
@@ -213,10 +248,14 @@ function startSphere(
       dotY[i] = centerY - tiltedY * radius * perspective;
       dotSize[i] = baseDotSize * style.size(depth) * perspective;
       // Dim outside the band to 55%; pushed particles stay vivid.
-      dotOpacity[i] = Math.max(
+      const opacity = Math.max(
         style.opacity(depth) * (1 - bandStrength * 0.45 * (1 - inBand)),
         heat,
       );
+      // Loading: a pale, still sphere crossed by a diagonal shimmer, a skeleton made of dots.
+      const shimmer = Math.exp(-(((rotatedX + tiltedY * 0.45) * perspective - shimmerAt) ** 2) / 0.14);
+      const ghostOpacity = 0.07 + 0.1 * depth + 0.5 * shimmer * (0.35 + 0.65 * depth);
+      dotOpacity[i] = opacity + (ghostOpacity - opacity) * ghostStrength;
       dotColor[i] =
         Math.round(depth * (STEPS - 1)) * STEPS +
         Math.round(heat * (STEPS - 1));
@@ -243,7 +282,7 @@ function startSphere(
     lastFrame = now;
     // Follow, not spring: tracks syllables without jitter, where a spring lags behind speech.
     smoothedAmplitude += (readAmplitude() - smoothedAmplitude) * FOLLOW;
-    draw(now / 1000, smoothedAmplitude, band.get());
+    draw(now / 1000, smoothedAmplitude, band.get(), ghost.get());
     raf = requestAnimationFrame(loop);
   }
 
@@ -270,7 +309,7 @@ function startSphere(
       dotColor = new Uint16Array(count);
       order = Uint16Array.from({ length: count }, (_, i) => i);
     }
-    if (!animated) draw(0, 0, 0);
+    if (!animated) draw(0, 0, 0, ghost.get());
   });
   observer.observe(canvas);
   if (animated) raf = requestAnimationFrame(loop);
@@ -281,7 +320,7 @@ function startSphere(
   };
 }
 
-export type SphereMode = "idle" | "generating" | "playing";
+export type SphereMode = "loading" | "idle" | "generating" | "playing";
 
 type ParticleSphereProps = {
   mode?: SphereMode;
@@ -316,49 +355,87 @@ export function ParticleSphere({
   // Motion values: everything that transitions between modes.
   const speed = useMotionValue(SPEED.idle);
   const band = useMotionValue(0); // generating sweep strength 0..1
+  const ghost = useMotionValue(mode === "loading" ? 1 : 0); // loading look strength 0..1
 
   useEffect(() => {
     const generating = mode === "generating";
+    const loading = mode === "loading";
     const speedAnimation = animate(
       speed,
-      generating ? SPEED.generating : SPEED.idle,
+      loading ? SPEED.loading : generating ? SPEED.generating : SPEED.idle,
       { duration: 0.6, ease: "easeInOut" },
     );
     const bandAnimation = animate(band, generating ? 1 : 0, {
       duration: generating ? 0.4 : 0.3,
       ease: "easeOut",
     });
+    // A still frame is only redrawn when the engine restarts, so it needs the final value right away.
+    if (!animated) ghost.jump(loading ? 1 : 0);
+    const ghostAnimation = animate(ghost, loading ? 1 : 0, {
+      duration: 0.6,
+      ease: "easeOut",
+    });
     return () => {
       speedAnimation.stop();
       bandAnimation.stop();
+      ghostAnimation.stop();
     };
-  }, [mode, speed, band]);
+  }, [mode, animated, speed, band, ghost]);
 
   // Reads the latest mode and source each frame, so mode changes never restart the engine.
   const readAmplitude = useEffectEvent(() =>
     mode === "playing" && getAmplitude ? getAmplitude() : 0,
   );
 
+  const readLook = useEffectEvent(() => ({ theme, voiceId, background }));
+  // A live sphere picks up a new theme or voice on its next frame; a still one only draws when it starts.
+  const restartKey = animated ? "live" : `${theme} ${voiceId} ${background}`;
+
   useEffect(
     () =>
       startSphere(canvasRef.current!, {
-        theme,
-        voiceId,
         animated,
-        background,
+        readLook: () => readLook(),
         speed,
         band,
+        ghost,
         yaw,
         readAmplitude: () => readAmplitude(),
       }),
-    [theme, voiceId, animated, background, speed, band],
+    [restartKey, animated, speed, band, ghost],
   );
 
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden
-      className={cn("block size-full", className)}
-    />
+    <div className={cn("relative size-full", className)}>
+      <canvas ref={canvasRef} aria-hidden className="peer absolute inset-0 block size-full" />
+      {mode === "loading" && (
+        <svg
+          aria-hidden
+          viewBox="-50 -50 100 100"
+          className="absolute inset-0 size-full text-ink peer-data-[started]:hidden"
+        >
+          {GHOST_PATHS.map((path, layer) => {
+            const depth = (layer + 0.5) / GHOST_LAYERS;
+            const perspective = CAMERA / (CAMERA - (depth * 2 - 1));
+            // The canvas redraws each dot over its 76% trail, so it settles darker than one frame's opacity.
+            const frameOpacity = 0.07 + 0.1 * depth;
+            const settled = frameOpacity / (1 - (1 - TRAIL) * (1 - frameOpacity));
+            return (
+              <path
+                key={layer}
+                d={path}
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeWidth={1.35 * (0.55 + 0.9 * depth) * perspective}
+                vectorEffect="non-scaling-stroke"
+                // Lighter at the back, as the engine's depth ramp turns far dots grey.
+                opacity={settled * (0.5 + 0.5 * depth)}
+              />
+            );
+          })}
+        </svg>
+      )}
+    </div>
   );
 }
