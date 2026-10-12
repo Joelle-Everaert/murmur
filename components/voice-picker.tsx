@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CheckIcon, ChevronDownIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
 import { Loading, Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
+import { StateMessage } from "@/components/state-message";
 import { Button } from "@/components/ui/button";
 import {
   DialogClose,
@@ -15,33 +16,38 @@ import {
 import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
+import { useVoices } from "@/lib/use-voices";
 import type { Voice } from "@/lib/voices";
 
-type PickerProps = {
-  // null while /api/voices is loading.
-  voices: Voice[] | null;
-  current: Voice;
-  onChoose: (voice: Voice) => void;
-};
-
-export function VoicePicker(props: PickerProps) {
+// Mirrors a voice card: tile, name, labels and the Preview pill.
+export function VoiceCardsLoading() {
   return (
-    // Below sm: a bottom sheet sliding up instead of a centred dialog.
-    <DialogContent
-      // Focus the panel, not the search field, so opening it doesn't pop the keyboard on phones.
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        (event.currentTarget as HTMLElement).focus();
-      }}
-      className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-5 max-sm:top-auto max-sm:gap-3 max-sm:bottom-0 max-sm:left-0 max-sm:h-[92dvh] max-sm:max-h-none max-sm:max-w-none max-sm:translate-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:duration-300 max-sm:data-open:zoom-in-100 max-sm:data-open:slide-in-from-bottom max-sm:data-closed:zoom-out-100 max-sm:data-closed:slide-out-to-bottom sm:max-w-[1040px]"
-    >
-      <PickerBody {...props} />
-    </DialogContent>
+    <Loading label="Loading voices…">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="rounded-lg border bg-surface p-3 max-sm:p-1.5">
+          <Skeleton className="h-32 max-sm:h-28" />
+          <div className="mt-3 flex items-center gap-3 px-1 max-sm:mt-2 max-sm:px-1.5 max-sm:pb-1">
+            <div className="flex-1 space-y-2 py-1">
+              <Skeleton className="h-3.5 w-1/3 rounded-full" />
+              <Skeleton className="h-2.5 w-2/3 rounded-full" />
+            </div>
+            <Skeleton className="h-8 w-22 rounded-full max-sm:hidden" />
+          </div>
+        </div>
+      ))}
+    </Loading>
   );
 }
 
+type PickerProps = {
+  // null until the voice list has loaded.
+  current: Voice | null;
+  onChoose: (voice: Voice) => void;
+};
+
 // Mounts on open and unmounts on close, so selection and preview reset each time.
-function PickerBody({ voices, current, onChoose }: PickerProps) {
+function PickerBody({ current, onChoose }: PickerProps) {
+  const voices = useVoices();
   const [selected, setSelected] = useState(current);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
@@ -57,15 +63,15 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
     if (!voice.preview_url) return;
     if (previewId === voice.voice_id) return player.pause();
     setPreviewVoiceId(voice.voice_id);
-    void player.play(voice.preview_url);
+    player.play(voice.preview_url);
   }
 
   const categories = [
     "All",
-    ...new Set((voices ?? []).flatMap((voice) => voice.category ?? []).toSorted()),
+    ...new Set((voices.data ?? []).flatMap((voice) => voice.category ?? []).toSorted()),
   ];
   const search = query.trim().toLowerCase();
-  const shown = (voices ?? []).filter(
+  const shown = (voices.data ?? []).filter(
     (voice) =>
       (category === "All" || voice.category === category) &&
       [voice.name, ...voice.labels].some((text) => text.toLowerCase().includes(search)),
@@ -128,7 +134,7 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
         className="-m-1 grid content-start gap-3 overflow-y-auto p-1 max-sm:grid-cols-[repeat(2,minmax(0,1fr))] max-sm:gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
       >
         {shown.map((voice) => {
-          const isSelected = voice.voice_id === selected.voice_id;
+          const isSelected = voice.voice_id === selected?.voice_id;
           const isPreviewing = voice.voice_id === previewId;
           return (
             <label
@@ -202,8 +208,23 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
             </label>
           );
         })}
-        {voices === null && <VoiceCardsLoading />}
-        {voices && shown.length === 0 && <p className="text-ink-2">No voices match your search.</p>}
+        {/* A retry refetches while the query is still in error, so isFetching decides between the two. */}
+        {!voices.data && voices.isFetching && <VoiceCardsLoading />}
+        {voices.data && shown.length === 0 && <p className="text-ink-2">No voices match your search.</p>}
+        {voices.isError && !voices.isFetching && (
+          <StateMessage
+            alert
+            title="Can’t load the voices"
+            actions={
+              <Button variant="outline" onClick={() => voices.refetch()}>
+                Try again
+              </Button>
+            }
+            className="col-span-full"
+          >
+            The voice list didn’t come through. Check your connection, then try again.
+          </StateMessage>
+        )}
       </div>
 
       <DialogFooter className="bg-surface max-sm:flex-row max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -212,30 +233,26 @@ function PickerBody({ voices, current, onChoose }: PickerProps) {
             Cancel
           </Button>
         </DialogClose>
-        <Button onClick={() => onChoose(selected)} className="max-sm:h-12 max-sm:flex-1">
-          Use {selected.name}
+        <Button disabled={!selected} onClick={() => selected && onChoose(selected)} className="max-sm:h-12 max-sm:flex-1">
+          {selected ? `Use ${selected.name}` : "Use voice"}
         </Button>
       </DialogFooter>
     </>
   );
 }
 
-// Mirrors a voice card: tile, name, labels and the Preview pill.
-export function VoiceCardsLoading() {
+export function VoicePicker(props: PickerProps) {
   return (
-    <Loading label="Loading voices…">
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="rounded-lg border bg-surface p-3 max-sm:p-1.5">
-          <Skeleton className="h-32 max-sm:h-28" />
-          <div className="mt-3 flex items-center gap-3 px-1 max-sm:mt-2 max-sm:px-1.5 max-sm:pb-1">
-            <div className="flex-1 space-y-2 py-1">
-              <Skeleton className="h-3.5 w-1/3 rounded-full" />
-              <Skeleton className="h-2.5 w-2/3 rounded-full" />
-            </div>
-            <Skeleton className="h-8 w-22 rounded-full max-sm:hidden" />
-          </div>
-        </div>
-      ))}
-    </Loading>
+    // Below sm: a bottom sheet sliding up instead of a centred dialog.
+    <DialogContent
+      // Focus the panel, not the search field, so opening it doesn't pop the keyboard on phones.
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        (event.currentTarget as HTMLElement).focus();
+      }}
+      className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-5 max-sm:top-auto max-sm:gap-3 max-sm:bottom-0 max-sm:left-0 max-sm:h-[92dvh] max-sm:max-h-none max-sm:max-w-none max-sm:translate-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:duration-300 max-sm:data-open:zoom-in-100 max-sm:data-open:slide-in-from-bottom max-sm:data-closed:zoom-out-100 max-sm:data-closed:slide-out-to-bottom sm:max-w-[1040px]"
+    >
+      <PickerBody {...props} />
+    </DialogContent>
   );
 }

@@ -10,7 +10,7 @@ let context: AudioContext | undefined;
 // Reached from `play`, which runs on a click: Safari only starts an AudioContext inside a user gesture.
 function unlockAudio() {
   context ??= new AudioContext();
-  if (context.state === "suspended") void context.resume();
+  if (context.state === "suspended") context.resume();
   return context;
 }
 

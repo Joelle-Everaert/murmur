@@ -40,6 +40,7 @@ The tuning of the states and colours started from a prototype made in Claude Des
 ## Stack
 
 - [Next.js 16](https://nextjs.org) (App Router), React 19, TypeScript
+- [TanStack Query](https://tanstack.com/query) for the calls to the API routes: the studio and the voice picker share one cached voice list, and each generation runs as a mutation
 - [Tailwind CSS 4](https://tailwindcss.com) and [shadcn/ui](https://ui.shadcn.com)
 - [Motion](https://motion.dev) for transitions
 - [d3-scale](https://d3js.org/d3-scale) and [d3-interpolate](https://d3js.org/d3-interpolate) for the visualizer mappings

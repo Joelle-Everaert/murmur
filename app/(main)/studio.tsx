@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { DownloadIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
-import { StageError, type ApiError } from "@/components/stage-error";
+import { StageError } from "@/components/stage-error";
+import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { VoicePicker } from "@/components/voice-picker";
@@ -12,13 +14,13 @@ import {
   VoiceSettingsCard,
 } from "@/components/voice-settings";
 import { usePlayer } from "@/lib/use-player";
+import { useSpeech } from "@/lib/use-speech";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
-import { LIMIT, VOICES, type Voice } from "@/lib/voices";
+import { useVoices } from "@/lib/use-voices";
+import { LIMIT, type Voice } from "@/lib/voices";
 
 const RATES = [1, 1.5, 2, 0.5];
-
-type Take = { url: string; voice: Voice };
 
 const EXAMPLES = {
   "Bedtime story":
@@ -33,56 +35,26 @@ const EXAMPLES = {
 
 export function Studio() {
   const [text, setText] = useState("");
-  const [voices, setVoices] = useState<Voice[] | null>(null);
-  const [voice, setVoice] = useState(VOICES[0]);
+  const voices = useVoices();
+  const [chosenVoice, setChosenVoice] = useState<Voice | null>(null);
+  // The first voice the API lists, until the user picks one.
+  const voice = chosenVoice ?? voices.data?.[0] ?? null;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [generating, setGenerating] = useState(false);
-  const [take, setTake] = useState<Take | null>(null);
+  const { speech, generating, error, generate } = useSpeech();
   const player = usePlayer();
   const theme = useTheme();
 
-  useEffect(() => {
-    // TODO: a failed load shows an empty picker; an error state for the voice list comes later.
-    fetch("/api/voices")
-      .then((response) => (response.ok ? response.json() : []))
-      .catch(() => [])
-      .then((list: Voice[]) => {
-        setVoices(list);
-        // Swap the mock placeholder for a real voice, but keep a voice the user already chose.
-        if (list[0]) setVoice((current) => (current === VOICES[0] ? list[0] : current));
-      });
-  }, []);
-
   const tooLong = text.length > LIMIT;
-  // The stage belongs to the take its player plays, so it keeps that take's voice until a new generation starts.
-  const stageVoice = take && !generating ? take.voice : voice;
-  const status = generating ? "generating" : player.playing ? "playing" : take ? "ready" : "empty";
+  // The stage belongs to the speech its player plays, so it keeps that speech's voice until a new generation starts.
+  const stageVoice = speech && !generating ? speech.voice : voice;
+  const status = generating ? "generating" : player.playing ? "playing" : speech ? "ready" : "empty";
 
-  async function generate() {
+  async function generateSpeech() {
+    if (!voice) return;
     player.pause();
-    setError(null);
-    setGenerating(true);
-    try {
-      const response = await fetch("/api/tts", {
-        method: "POST",
-        body: JSON.stringify({ text, voice_id: voice.voice_id, ...settings }),
-      });
-      if (!response.ok) {
-        const { code } = await response.json().catch(() => ({}));
-        setError(code === "network" ? { code: "network" } : { code: "unknown" });
-        return;
-      }
-      // TODO: object URLs are never revoked; fine for a session's takes, revoke them if the history gets a delete.
-      const url = URL.createObjectURL(await response.blob());
-      setTake({ url, voice });
-      player.load(url);
-    } catch {
-      setError({ code: "network" });
-    } finally {
-      setGenerating(false);
-    }
+    const generated = await generate(text, voice, settings);
+    if (generated) player.load(generated.url);
   }
 
   return (
@@ -136,37 +108,47 @@ export function Studio() {
         <Dialog
           open={pickerOpen}
           onOpenChange={(open) => {
-            // Voice previews would talk over the take.
+            // Voice previews would talk over the speech.
             if (open) player.pause();
             setPickerOpen(open);
           }}
         >
           <DialogTrigger
-            aria-label={`Voice: ${voice.name}. Change voice`}
+            aria-label={voice ? `Voice: ${voice.name}. Change voice` : "Choose a voice"}
             className="group mt-4 flex cursor-pointer items-center gap-4 rounded-lg border bg-surface p-2.5 pr-3 text-left transition-shadow duration-200 outline-none hover:shadow-around focus-visible:ring-1 focus-visible:ring-ink"
           >
             <span className="size-12 overflow-hidden rounded-sm bg-paper p-1">
-              <ParticleSphere
-                voiceId={voice.voice_id}
-                theme={theme}
-                live={false}
-              />
+              {voice && (
+                <ParticleSphere
+                  voiceId={voice.voice_id}
+                  theme={theme}
+                  live={false}
+                />
+              )}
             </span>
-            <span>
-              <span className="block text-sm font-medium">{voice.name}</span>
-              <span className="block text-xs text-ink-2">
-                {voice.labels.join(" · ")}
+            {voice ? (
+              <span>
+                <span className="block text-sm font-medium">{voice.name}</span>
+                <span className="block text-xs text-ink-2">
+                  {voice.labels.join(" · ")}
+                </span>
               </span>
-            </span>
+            ) : voices.isError ? (
+              <span className="text-sm text-ink-2">Voices didn’t load</span>
+            ) : (
+              <span className="space-y-2">
+                <Skeleton className="h-3.5 w-24 rounded-full" />
+                <Skeleton className="h-2.5 w-40 rounded-full" />
+              </span>
+            )}
             <span className="mr-2 ml-auto text-sm text-ink-2 group-hover:text-ink">
               Change
             </span>
           </DialogTrigger>
           <VoicePicker
-            voices={voices}
             current={voice}
             onChoose={(chosen) => {
-              setVoice(chosen);
+              setChosenVoice(chosen);
               setPickerOpen(false);
             }}
           />
@@ -178,8 +160,8 @@ export function Studio() {
         <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
           <Button
             size="lg"
-            disabled={!text.trim() || tooLong || generating}
-            onClick={generate}
+            disabled={!text.trim() || tooLong || generating || !voice}
+            onClick={generateSpeech}
             className="h-13 w-full text-base"
           >
             {generating ? "Generating…" : "Generate speech"}
@@ -189,47 +171,17 @@ export function Studio() {
 
       <section className="flex min-h-[480px] flex-col overflow-hidden rounded-lg border bg-surface max-lg:order-first max-lg:min-h-0">
         {error ? (
-          <StageError error={error} onRetry={generate} />
+          <StageError error={error} onRetry={generateSpeech} />
         ) : (
           <>
             <div className="flex items-center justify-between px-6 pt-5">
-              <span className="text-sm text-ink-2">{stageVoice.name}</span>
-              <span
-                role="status"
-                className={cn(
-                  "flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs",
-                  status === "playing" && "border-cobalt text-cobalt",
-                )}
-              >
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    status === "empty" && "border border-ink-3",
-                    status === "generating" && "animate-pulse bg-ink motion-reduce:animate-none",
-                    status === "ready" && "bg-ink",
-                    status === "playing" && "animate-pulse bg-cobalt motion-reduce:animate-none",
-                  )}
-                />
-                {status === "empty" && "No take yet"}
-                {status === "generating" && "Generating…"}
-                {/* The times are hidden from screen readers so the live region doesn't announce every tick. */}
-                {status === "ready" && (
-                  <>
-                    Ready
-                    {player.duration > 0 && <span aria-hidden className="font-mono">· {formatSeconds(player.duration)}</span>}
-                  </>
-                )}
-                {status === "playing" && (
-                  <>
-                    Playing <span aria-hidden className="font-mono">{formatSeconds(player.time)}</span>
-                  </>
-                )}
-              </span>
+              <span className="text-sm text-ink-2">{stageVoice?.name}</span>
+              <Status status={status} time={player.time} duration={player.duration} />
             </div>
 
             <div className="relative flex-1 max-lg:h-60 max-lg:flex-none">
               <ParticleSphere
-                voiceId={stageVoice.voice_id}
+                voiceId={stageVoice?.voice_id ?? ""}
                 theme={theme}
                 mode={generating ? "generating" : player.playing ? "playing" : "idle"}
                 getAmplitude={player.getAmplitude}
@@ -241,8 +193,8 @@ export function Studio() {
               <Button
                 variant="outline"
                 size="icon-lg"
-                disabled={!take}
-                onClick={() => (player.playing ? player.pause() : take && player.play(take.url))}
+                disabled={!speech}
+                onClick={() => (player.playing ? player.pause() : speech && player.play(speech.url))}
                 aria-label={player.playing ? "Pause" : "Play"}
               >
                 {player.playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
@@ -254,20 +206,20 @@ export function Studio() {
                   style={{ width: `${player.duration ? (player.time / player.duration) * 100 : 0}%` }}
                 />
               </div>
-              <span>{take && player.duration ? formatSeconds(player.duration) : "-:--"}</span>
+              <span>{speech && player.duration ? formatSeconds(player.duration) : "-:--"}</span>
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!take}
+                disabled={!speech}
                 onClick={() => player.setRate(RATES[(RATES.indexOf(player.rate) + 1) % RATES.length])}
                 aria-label={`Playback speed ${player.rate}×`}
                 className="font-mono max-sm:hidden"
               >
                 {player.rate.toFixed(1)}×
               </Button>
-              {take ? (
+              {speech ? (
                 <Button asChild variant="outline" size="icon" className="max-sm:hidden">
-                  <a href={take.url} download={`murmur-${take.voice.name.split(" ")[0].toLowerCase()}.mp3`} aria-label="Download">
+                  <a href={speech.url} download={`murmur-${speech.voice.name.split(" ")[0].toLowerCase()}.mp3`} aria-label="Download">
                     <DownloadIcon />
                   </a>
                 </Button>
