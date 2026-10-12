@@ -10,7 +10,7 @@ import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
 import { fakeEnvelope } from "@/lib/voices";
 
-// ponytail: replay is simulated with a timer and stays in the row until rows carry audio for the studio player.
+// TODO: replay is simulated with a timer and stays in the row until rows carry audio for the studio player.
 const TICK_MS = 100;
 
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -23,7 +23,7 @@ type Playback = { createdAt: number; durationMs: number; elapsed: number };
 
 const BARS = 32;
 
-// ponytail: peaks hashed from the text until rows carry decoded audio to measure.
+// TODO: peaks hashed from the text until rows carry decoded audio to measure.
 function fakePeaks(text: string) {
   let seed = 0;
   for (const char of text) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) | 0;
@@ -49,7 +49,7 @@ export function History({ items }: { items: HistoryItem[] }) {
   const [query, setQuery] = useState("");
   const [voiceId, setVoiceId] = useState("all");
   const [playback, setPlayback] = useState<Playback | null>(null);
-  // ponytail: read once per mount, but Cache Components keeps this page alive between visits, so it goes stale once generation adds rows; refresh it on show then.
+  // TODO: read once per mount, but Cache Components keeps this page alive between visits, so it goes stale once generation adds rows; refresh it on show then.
   const [since] = useState(() => lastVisit);
   const theme = useTheme();
 
