@@ -29,7 +29,7 @@ async function requestSpeech({ text, voice, settings }: SpeechRequest): Promise<
   return { url: URL.createObjectURL(await response.blob()), voice };
 }
 
-export function useSpeech() {
+export function useGenerateSpeech() {
   // Kept apart from the mutation's data, which a failed generation would clear: the last speech stays playable.
   const [speech, setSpeech] = useState<Speech | null>(null);
   const mutation = useMutation({ mutationFn: requestSpeech, onSuccess: setSpeech });

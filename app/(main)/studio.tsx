@@ -14,7 +14,7 @@ import {
   VoiceSettingsCard,
 } from "@/components/voice-settings";
 import { usePlayer } from "@/lib/use-player";
-import { useSpeech } from "@/lib/use-speech";
+import { useGenerateSpeech } from "@/lib/use-generate-speech";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
 import { useVoices } from "@/lib/use-voices";
@@ -41,7 +41,7 @@ export function Studio() {
   const voice = chosenVoice ?? voices.data?.[0] ?? null;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const { speech, generating, error, generate } = useSpeech();
+  const { speech, generating, error, generate } = useGenerateSpeech();
   const player = usePlayer();
   const theme = useTheme();
 
