@@ -44,7 +44,7 @@ export function Studio() {
   const theme = useTheme();
 
   useEffect(() => {
-    // ponytail: a failed load shows an empty picker; an error state for the voice list comes later.
+    // TODO: a failed load shows an empty picker; an error state for the voice list comes later.
     fetch("/api/voices")
       .then((response) => (response.ok ? response.json() : []))
       .catch(() => [])
@@ -74,7 +74,7 @@ export function Studio() {
         setError(code === "network" ? { code: "network" } : { code: "unknown" });
         return;
       }
-      // ponytail: object URLs are never revoked; fine for a session's takes, revoke them if the history gets a delete.
+      // TODO: object URLs are never revoked; fine for a session's takes, revoke them if the history gets a delete.
       const url = URL.createObjectURL(await response.blob());
       setTake({ url, voice });
       player.load(url);

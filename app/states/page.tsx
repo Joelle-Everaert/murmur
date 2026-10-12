@@ -1,6 +1,6 @@
 "use client";
 
-// ponytail: temporary review page for the JO-53 states, delete once generation and history raise them for real.
+// TODO: temporary review page for the JO-53 states, delete once generation and history raise them for real.
 import type { ReactNode } from "react";
 import { EmptyHistory } from "@/components/empty-history";
 import { NotFoundMessage } from "@/components/not-found-message";

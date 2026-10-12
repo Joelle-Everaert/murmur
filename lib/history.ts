@@ -13,7 +13,7 @@ const [ada, milo, noor, theo, sana, rune] = VOICES;
 const HOUR = 3_600_000;
 const now = Date.now();
 
-// ponytail: mock rows until the generate flow pushes real ones.
+// TODO: mock rows until the generate flow pushes real ones.
 export const MOCK_HISTORY: HistoryItem[] = [
   { text: "The tide came in slowly that evening, folding the last light into the sand.", voice: ada, createdAt: now - 20_000, durationMs: 10_000, url: null },
   { text: "Welcome back to Field Notes. This week, we're talking about the sound of empty rooms and why we fill them.", voice: noor, createdAt: now - 1.5 * HOUR, durationMs: 7_000, url: null },

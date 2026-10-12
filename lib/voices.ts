@@ -10,7 +10,7 @@ export type Voice = {
 // Max characters per generation, checked by the editor and by /api/tts.
 export const LIMIT = 500;
 
-// ponytail: mock voices behind MOCK_HISTORY and the Studio's first render, until generation fills the history with real voices.
+// TODO: mock voices behind MOCK_HISTORY and the Studio's first render, until generation fills the history with real voices.
 export const VOICES: Voice[] = [
   { voice_id: "ada", name: "Ada", labels: ["British", "Warm", "Narration"], category: "Narration", preview_url: "mock://ada" },
   { voice_id: "milo", name: "Milo", labels: ["American", "Deep", "Calm"], category: "Calm", preview_url: "mock://milo" },

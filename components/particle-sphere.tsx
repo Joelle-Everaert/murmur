@@ -259,7 +259,7 @@ function startSphere(
       ctx.fillRect(0, 0, width, height);
     }
 
-    // ponytail: 4 density steps; any denser and the dots merge into a solid disc at that size.
+    // TODO: 4 density steps; any denser and the dots merge into a solid disc at that size.
     const count = width < 36 ? 160 : width < 80 ? 400 : width < 260 ? 1400 : 3400;
     if (count * 3 !== points.length) {
       points = fibonacciSphere(count);
