@@ -1,6 +1,7 @@
 // No "use client": it takes a function prop, so it is always rendered from a client component.
 import { useState } from "react";
-import { CheckIcon, ChevronDownIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { FilterSelect, type FilterOption } from "@/components/filter-select";
 import { Loading, Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { StateMessage } from "@/components/state-message";
@@ -39,6 +40,15 @@ export function VoiceCardsLoading() {
   );
 }
 
+// Options come from every voice, so the selected one never vanishes; counts only from the voices the other filter keeps.
+function filterOptions(all: string, values: (string | null)[], kept: (string | null)[]): FilterOption[] {
+  const present = [...new Set(values.filter((value) => value !== null))].toSorted();
+  return [
+    { value: all, count: kept.length },
+    ...present.map((value) => ({ value, count: kept.filter((other) => other === value).length })),
+  ];
+}
+
 type PickerProps = {
   // null until the voice list has loaded.
   current: Voice | null;
@@ -51,6 +61,7 @@ function PickerBody({ current, onChoose }: PickerProps) {
   const [selected, setSelected] = useState(current);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
+  const [gender, setGender] = useState("Any gender");
   const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
   const player = usePlayer();
   const theme = useTheme();
@@ -66,14 +77,24 @@ function PickerBody({ current, onChoose }: PickerProps) {
     player.play(voice.preview_url);
   }
 
-  const categories = [
+  const allVoices = voices.data ?? [];
+  const inCategory = (voice: Voice) => category === "All" || voice.category === category;
+  const ofGender = (voice: Voice) => gender === "Any gender" || voice.gender === gender;
+  const categories = filterOptions(
     "All",
-    ...new Set((voices.data ?? []).flatMap((voice) => voice.category ?? []).toSorted()),
-  ];
+    allVoices.map((voice) => voice.category),
+    allVoices.filter(ofGender).map((voice) => voice.category),
+  );
+  const genders = filterOptions(
+    "Any gender",
+    allVoices.map((voice) => voice.gender),
+    allVoices.filter(inCategory).map((voice) => voice.gender),
+  );
   const search = query.trim().toLowerCase();
-  const shown = (voices.data ?? []).filter(
+  const shown = allVoices.filter(
     (voice) =>
-      (category === "All" || voice.category === category) &&
+      inCategory(voice) &&
+      ofGender(voice) &&
       [voice.name, ...voice.labels].some((text) => text.toLowerCase().includes(search)),
   );
 
@@ -88,8 +109,9 @@ function PickerBody({ current, onChoose }: PickerProps) {
         </DialogDescription>
       </DialogHeader>
 
+      {/* Below sm the filters don't fit beside the search, so they share a row under it. */}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-line-2 bg-surface px-4 transition focus-within:border-ink pointer-coarse:h-11 sm:w-[350px] sm:flex-none">
+        <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-line-2 bg-surface px-4 transition focus-within:border-ink pointer-coarse:h-11 max-sm:basis-full sm:w-[350px] sm:flex-none">
           <SearchIcon className="size-4 shrink-0 text-ink-2" />
           <input
             type="search"
@@ -100,32 +122,14 @@ function PickerBody({ current, onChoose }: PickerProps) {
             className="w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-3"
           />
         </label>
-        {/* Below sm the chips don't fit on one line, so the categories become a native menu beside the search. */}
-        <label className="relative flex h-10 items-center rounded-full border border-line-2 bg-surface transition focus-within:border-ink pointer-coarse:h-11 sm:hidden">
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            aria-label="Category"
-            className="h-full appearance-none rounded-full bg-transparent pr-9 pl-4 text-sm outline-none"
-          >
-            {categories.map((option) => (
-              <option key={option}>{option}</option>
-            ))}
-          </select>
-          <ChevronDownIcon className="pointer-events-none absolute right-3.5 size-4 text-ink-2" />
-        </label>
-        {categories.map((option) => (
-          <Button
-            key={option}
-            size="sm"
-            variant={option === category ? "default" : "outline"}
-            aria-pressed={option === category}
-            onClick={() => setCategory(option)}
-            className="font-normal max-sm:hidden"
-          >
-            {option}
-          </Button>
-        ))}
+        <FilterSelect
+          label="Category"
+          value={category}
+          onChange={setCategory}
+          options={categories}
+          className="max-sm:min-w-0 max-sm:flex-1"
+        />
+        <FilterSelect label="Gender" value={gender} onChange={setGender} options={genders} />
       </div>
 
       <div
@@ -210,7 +214,9 @@ function PickerBody({ current, onChoose }: PickerProps) {
         })}
         {/* A retry refetches while the query is still in error, so isFetching decides between the two. */}
         {!voices.data && voices.isFetching && <VoiceCardsLoading />}
-        {voices.data && shown.length === 0 && <p className="text-ink-2">No voices match your search.</p>}
+        {voices.data && shown.length === 0 && (
+          <p className="col-span-full text-ink-2">No voices match your search and filters.</p>
+        )}
         {voices.isError && !voices.isFetching && (
           <StateMessage
             alert

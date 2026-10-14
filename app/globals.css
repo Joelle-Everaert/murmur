@@ -67,6 +67,17 @@
     }
   }
 
+  /* A quarter-width segment crossing its track: -100% to 400% of its own width. */
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
+  @keyframes indeterminate {
+    from {
+      translate: -100%;
+    }
+    to {
+      translate: 400%;
+    }
+  }
+
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
   --shadow-around: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0 20px rgb(0 0 0 / 0.08);
 }
