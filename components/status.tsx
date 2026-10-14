@@ -11,7 +11,7 @@ export function Status({ status, time, duration }: StatusProps) {
     <span
       role="status"
       className={cn(
-        "flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs",
+        "flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs whitespace-nowrap",
         status === "playing" && "border-cobalt text-cobalt",
       )}
     >
@@ -27,7 +27,7 @@ export function Status({ status, time, duration }: StatusProps) {
       />
       {status === "loading" && "Loading voices…"}
       {status === "empty" && "No take yet"}
-      {status === "generating" && "Generating…"}
+      {status === "generating" && "Generating"}
       {/* The times are hidden from screen readers so the live region doesn't announce every tick. */}
       {status === "ready" && (
         <>

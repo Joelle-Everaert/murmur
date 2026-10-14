@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { DownloadIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { EffectsCard } from "@/components/effects-card";
 import { Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { StageError } from "@/components/stage-error";
@@ -9,10 +10,7 @@ import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { VoicePicker } from "@/components/voice-picker";
-import {
-  DEFAULT_SETTINGS,
-  VoiceSettingsCard,
-} from "@/components/voice-settings";
+import type { AudioEffects } from "@/lib/effects";
 import { usePlayer } from "@/lib/use-player";
 import { useGenerateSpeech } from "@/lib/use-generate-speech";
 import { cn, formatSeconds } from "@/lib/utils";
@@ -24,14 +22,17 @@ const RATES = [1, 1.5, 2, 0.5];
 
 const EXAMPLES = {
   "Bedtime story":
-    "The tide came in slowly that evening, folding the last light into the sand. She listened, and for once, the quiet listened back.",
+    "The tide came in slowly that evening, folding the last light into the sand. [whispers] She listened, and for once, the quiet listened back.",
   "Product launch":
-    "Today we're introducing something we've been quietly building for a year. It's faster, it's simpler, and it finally feels like it was made for you.",
+    "[excited] Today we're introducing something we've been quietly building for a year. It's faster, it's simpler, and it finally feels like it was made for you.",
   "Podcast cold open":
-    "So there I was, three in the morning, staring at a spreadsheet that made no sense. And then it hit me: the numbers weren't wrong. I was.",
+    "So there I was, three in the morning, staring at a spreadsheet that made no sense. [sighs] And then it hit me: the numbers weren't wrong. [laughs] I was.",
   "Guided breath":
-    "Breathe in slowly through your nose. Hold it for a moment. Now let it go, and feel your shoulders soften as the air leaves you.",
+    "Breathe in slowly through your nose. Hold it for a moment. [exhales] Now let it go, and feel your shoulders soften as the air leaves you.",
 };
+
+// Voice tags from ElevenLabs' v4 prompting guide, which warns that its experimental ones vary between voices.
+const TAGS = ["[laughs]", "[whispers]", "[sighs]", "[excited]"];
 
 export function Studio() {
   const [text, setText] = useState("");
@@ -40,8 +41,10 @@ export function Studio() {
   // The first voice the API lists, until the user picks one.
   const voice = chosenVoice ?? voices.data?.[0] ?? null;
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const { speech, generating, error, generate } = useGenerateSpeech();
+  const [effects, setEffects] = useState<AudioEffects>({});
+  const { speech, generating, error, generate, cancel } = useGenerateSpeech();
+  const generateRef = useRef<HTMLButtonElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const player = usePlayer();
   const theme = useTheme();
 
@@ -59,10 +62,20 @@ export function Studio() {
           ? "ready"
           : "empty";
 
+  function insertTag(tag: string) {
+    const field = textRef.current;
+    if (!field) return;
+    const space = /\S/.test(text[field.selectionStart - 1] ?? "") ? " " : "";
+    field.focus();
+    // Edited in place with the caret after the tag; React then gets the value the field already has and leaves the caret alone.
+    field.setRangeText(`${space}${tag} `, field.selectionStart, field.selectionEnd, "end");
+    setText(field.value);
+  }
+
   async function generateSpeech() {
-    if (!voice) return;
+    if (!voice || generating) return;
     player.pause();
-    const generated = await generate(text, voice, settings);
+    const generated = await generate(text, voice, effects);
     if (generated) player.load(generated.url);
   }
 
@@ -76,7 +89,7 @@ export function Studio() {
           Write something worth hearing.
         </h1>
 
-        <div className="mt-4 rounded-lg border bg-surface transition focus-within:border-ink max-lg:mt-0">
+        <div className={cn("mt-4 rounded-lg border bg-surface transition focus-within:border-ink max-lg:mt-0", generating && "opacity-50")}>
           <label
             htmlFor="text"
             className="block px-[18px] pt-4 text-xs text-ink-2"
@@ -84,15 +97,40 @@ export function Studio() {
             Text
           </label>
           <textarea
+            ref={textRef}
             id="text"
             value={text}
             onChange={(event) => setText(event.target.value)}
+            disabled={generating}
             placeholder="Type your text with audio tags (like [laughs]) to turn into expressive speech…"
             rows={4}
             className="block w-full resize-none bg-transparent px-[18px] pt-2 pb-4 text-[17px] leading-[1.6] outline-none placeholder:text-ink-3"
           />
-          <div className="flex justify-end border-t px-[18px] py-3 text-xs text-ink-2">
-            <span className={cn("font-mono", tooLong && "text-destructive")}>
+          <div className="flex items-center justify-between gap-4 border-t px-[18px] py-3 text-xs text-ink-2">
+            {/* Same height as the tag row, so the card doesn't jump when a generation starts. */}
+            {generating ? (
+              <span className="flex min-h-6 items-center pointer-coarse:min-h-11">Locked while generating</span>
+            ) : (
+              <div
+                role="group"
+                aria-label="Insert an audio tag"
+                // On phones the last tag runs under the count; the fade shows the row scrolls instead of looking cut.
+                className="-ml-2.5 flex min-w-0 overflow-x-auto [scrollbar-width:none] max-sm:mask-r-from-[calc(100%-24px)]"
+              >
+                {TAGS.map((tag) => (
+                  <Button
+                    key={tag}
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => insertTag(tag)}
+                    className="font-mono font-normal text-ink-2 hover:text-ink"
+                  >
+                    {tag}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <span className={cn("shrink-0 font-mono", tooLong && "text-destructive")}>
               {text.length.toLocaleString("en-US")} /{" "}
               {LIMIT.toLocaleString("en-US")}
             </span>
@@ -106,6 +144,7 @@ export function Studio() {
               key={label}
               variant="outline"
               size="sm"
+              disabled={generating}
               onClick={() => setText(example)}
               className="px-2.5 text-xs font-normal"
             >
@@ -123,8 +162,9 @@ export function Studio() {
           }}
         >
           <DialogTrigger
+            disabled={generating}
             aria-label={voice ? `Voice: ${voice.name}. Change voice` : "Choose a voice"}
-            className="group mt-4 flex cursor-pointer items-center gap-4 rounded-lg border bg-surface p-2.5 pr-3 text-left transition-shadow duration-200 outline-none hover:shadow-around focus-visible:ring-1 focus-visible:ring-ink"
+            className="group mt-4 flex cursor-pointer items-center gap-4 rounded-lg border bg-surface p-2.5 pr-3 text-left transition-shadow duration-200 outline-none hover:shadow-around focus-visible:ring-1 focus-visible:ring-ink disabled:pointer-events-none disabled:opacity-50"
           >
             <span className="size-12 overflow-hidden rounded-sm bg-paper p-1">
               {voice && (
@@ -136,9 +176,9 @@ export function Studio() {
               )}
             </span>
             {voice ? (
-              <span>
-                <span className="block text-sm font-medium">{voice.name}</span>
-                <span className="block text-xs text-ink-2">
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium">{voice.name}</span>
+                <span className="block truncate text-xs text-ink-2">
                   {voice.labels.join(" · ")}
                 </span>
               </span>
@@ -150,7 +190,7 @@ export function Studio() {
                 <Skeleton className="h-2.5 w-40 rounded-full" />
               </span>
             )}
-            <span className="mr-2 ml-auto text-sm text-ink-2 group-hover:text-ink">
+            <span className="mr-2 ml-auto shrink-0 text-sm text-ink-2 group-hover:text-ink">
               Change
             </span>
           </DialogTrigger>
@@ -163,18 +203,45 @@ export function Studio() {
           />
         </Dialog>
 
-        <VoiceSettingsCard value={settings} onChange={setSettings} />
+        <EffectsCard value={effects} onChange={setEffects} disabled={generating} />
 
         {/* Mobile: pinned to the bottom of the screen while the column scrolls under it. */}
-        <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
+        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex gap-2.5 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
+          {/* aria-disabled rather than disabled while generating: a disabled button drops its focus to <body>. */}
           <Button
+            ref={generateRef}
             size="lg"
-            disabled={!text.trim() || tooLong || generating || !voice}
+            disabled={!text.trim() || tooLong || !voice}
+            aria-disabled={generating}
+            aria-busy={generating}
             onClick={generateSpeech}
-            className="h-13 w-full text-base"
+            className={cn("h-13 flex-1 text-base", generating && "pointer-events-none bg-muted text-ink")}
           >
-            {generating ? "Generating…" : "Generate speech"}
+            {generating ? (
+              <>
+                <LoaderCircleIcon className="text-ink-3 animate-spin motion-reduce:animate-none" />
+                Generating…
+              </>
+            ) : speech ? (
+              "Generate again"
+            ) : (
+              "Generate speech"
+            )}
           </Button>
+          {generating && (
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => {
+                cancel();
+                // Cancel unmounts, which would leave the focus on <body>.
+                generateRef.current?.focus();
+              }}
+              className="h-13 px-6 text-base"
+            >
+              Cancel
+            </Button>
+          )}
         </div>
       </section>
 
@@ -183,8 +250,8 @@ export function Studio() {
           <StageError error={error} onRetry={generateSpeech} />
         ) : (
           <>
-            <div className="flex items-center justify-between px-6 pt-5">
-              <span className="text-sm text-ink-2">
+            <div className="flex items-center justify-between gap-3 px-6 pt-5">
+              <span className="min-w-0 truncate text-sm text-ink-2">
                 {stageVoice?.name ?? (voicesLoading && <Skeleton className="h-3.5 w-24 rounded-full" />)}
               </span>
               <Status status={status} time={player.time} duration={player.duration} />
@@ -204,31 +271,35 @@ export function Studio() {
               <Button
                 variant="outline"
                 size="icon-lg"
-                disabled={!speech}
+                disabled={!speech || generating}
                 onClick={() => (player.playing ? player.pause() : speech && player.play(speech.url))}
                 aria-label={player.playing ? "Pause" : "Play"}
               >
                 {player.playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
               </Button>
-              <span>{formatSeconds(player.time)}</span>
-              <div className="h-0.5 flex-1 bg-line">
-                <div
-                  className="h-full bg-cobalt transition-[width] duration-300 ease-linear"
-                  style={{ width: `${player.duration ? (player.time / player.duration) * 100 : 0}%` }}
-                />
+              <span>{formatSeconds(generating ? 0 : player.time)}</span>
+              <div className="relative h-0.5 flex-1 overflow-hidden bg-line">
+                {generating ? (
+                  <div className="absolute inset-y-0 w-1/4 animate-indeterminate bg-ink-3 motion-reduce:animate-none motion-reduce:translate-x-[150%]" />
+                ) : (
+                  <div
+                    className="h-full bg-cobalt transition-[width] duration-300 ease-linear"
+                    style={{ width: `${player.duration ? (player.time / player.duration) * 100 : 0}%` }}
+                  />
+                )}
               </div>
-              <span>{speech && player.duration ? formatSeconds(player.duration) : "-:--"}</span>
+              <span>{generating ? "…" : speech && player.duration ? formatSeconds(player.duration) : "-:--"}</span>
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!speech}
+                disabled={!speech || generating}
                 onClick={() => player.setRate(RATES[(RATES.indexOf(player.rate) + 1) % RATES.length])}
                 aria-label={`Playback speed ${player.rate}×`}
                 className="font-mono max-sm:hidden"
               >
                 {player.rate.toFixed(1)}×
               </Button>
-              {speech ? (
+              {speech && !generating ? (
                 <Button asChild variant="outline" size="icon" className="max-sm:hidden">
                   <a href={speech.url} download={`murmur-${speech.voice.name.split(" ")[0].toLowerCase()}.mp3`} aria-label="Download">
                     <DownloadIcon />

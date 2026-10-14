@@ -55,6 +55,8 @@ pnpm dev
 
 Then open [http://localhost:343](http://localhost:343).
 
+Add `MOCK_TTS=1` to `.env.local` to test generation without spending characters: after a 6s wait, `/api/tts` returns the chosen voice's preview instead of your text.
+
 | Route | What it shows |
 | --- | --- |
 | `/` | Studio: write text, pick a voice, generate speech |
