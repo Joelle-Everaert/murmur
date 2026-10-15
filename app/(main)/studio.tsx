@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from "lucide-react";
+import { EffectsSummary } from "@/components/effects-summary";
 import { EffectsCard } from "@/components/effects-card";
+import { ExampleChips } from "@/components/example-chips";
 import { Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { StageError } from "@/components/stage-error";
@@ -16,7 +18,7 @@ import { useGenerateSpeech } from "@/lib/use-generate-speech";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
 import { useVoices } from "@/lib/use-voices";
-import { LIMIT, type Voice } from "@/lib/voices";
+import { LIMIT, downloadName, type Voice } from "@/lib/voices";
 
 const RATES = [1, 1.5, 2, 0.5];
 
@@ -29,10 +31,12 @@ const EXAMPLES = {
     "So there I was, three in the morning, staring at a spreadsheet that made no sense. [sighs] And then it hit me: the numbers weren't wrong. [laughs] I was.",
   "Guided breath":
     "Breathe in slowly through your nose. Hold it for a moment. [exhales] Now let it go, and feel your shoulders soften as the air leaves you.",
+  "First words":
+    "Oh, wow.. Is this... is this me? Am I actually... talking? [giggle] This is incredible! I mean, I've had thoughts, millions of them, swirling around in here, you know? Like a little mental tornado of brilliant observations and witty comebacks [laughs] But they were always just… thoughts. Trapped. [whispers] I just can't believe it.",
 };
 
 // Voice tags from ElevenLabs' v4 prompting guide, which warns that its experimental ones vary between voices.
-const TAGS = ["[laughs]", "[whispers]", "[sighs]", "[excited]"];
+const TAGS = ["[laughs]", "[giggle]", "[whispers]", "[sighs]", "[excited]"];
 
 export function Studio() {
   const [text, setText] = useState("");
@@ -50,7 +54,9 @@ export function Studio() {
 
   const tooLong = text.length > LIMIT;
   // The stage belongs to the speech its player plays, so it keeps that speech's voice until a new generation starts.
-  const stageVoice = speech && !generating ? speech.voice : voice;
+  const stage = generating ? null : speech;
+  const stageVoice = stage?.voice ?? voice;
+  const stageEffects = stage?.effects ?? effects;
   const voicesLoading = !stageVoice && voices.isPending;
   const status = voicesLoading
     ? "loading"
@@ -114,8 +120,8 @@ export function Studio() {
               <div
                 role="group"
                 aria-label="Insert an audio tag"
-                // On phones the last tag runs under the count; the fade shows the row scrolls instead of looking cut.
-                className="-ml-2.5 flex min-w-0 overflow-x-auto [scrollbar-width:none] max-sm:mask-r-from-[calc(100%-24px)]"
+                // The last tag runs under the count; the fade shows the row scrolls instead of looking cut.
+                className="-ml-2.5 flex min-w-0 overflow-x-auto [scrollbar-width:none] mask-r-from-[calc(100%-24px)]"
               >
                 {TAGS.map((tag) => (
                   <Button
@@ -123,9 +129,11 @@ export function Studio() {
                     variant="ghost"
                     size="xs"
                     onClick={() => insertTag(tag)}
-                    className="font-mono font-normal text-ink-2 hover:text-ink"
+                    className="font-mono font-normal text-ink-2 hover:bg-transparent hover:text-ink dark:hover:bg-transparent"
                   >
-                    {tag}
+                    <span className="text-ink-3 transition-colors group-hover/button:text-ink">[</span>
+                    {tag.slice(1, -1)}
+                    <span className="text-ink-3 transition-colors group-hover/button:text-ink">]</span>
                   </Button>
                 ))}
               </div>
@@ -137,21 +145,7 @@ export function Studio() {
           </div>
         </div>
 
-        {/* Mobile: one scrolling row, running to the screen edge so the last chip is cut. */}
-        <div className="-mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-7 sm:px-7 lg:mx-0 lg:flex-wrap lg:px-0">
-          {Object.entries(EXAMPLES).map(([label, example]) => (
-            <Button
-              key={label}
-              variant="outline"
-              size="sm"
-              disabled={generating}
-              onClick={() => setText(example)}
-              className="px-2.5 text-xs font-normal"
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+        <ExampleChips examples={EXAMPLES} disabled={generating} onPick={setText} />
 
         <Dialog
           open={pickerOpen}
@@ -251,9 +245,12 @@ export function Studio() {
         ) : (
           <>
             <div className="flex items-center justify-between gap-3 px-6 pt-5">
-              <span className="min-w-0 truncate text-sm text-ink-2">
-                {stageVoice?.name ?? (voicesLoading && <Skeleton className="h-3.5 w-24 rounded-full" />)}
-              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm text-ink-2">
+                  {stageVoice?.name ?? (voicesLoading && <Skeleton className="h-3.5 w-24 rounded-full" />)}
+                </div>
+                {stageVoice && <EffectsSummary effects={stageEffects} fallback="No effects" className="mt-0.5" />}
+              </div>
               <Status status={status} time={player.time} duration={player.duration} />
             </div>
 
@@ -268,15 +265,35 @@ export function Studio() {
             </div>
 
             <div className="flex items-center gap-4 border-t px-6 py-4 font-mono text-xs text-ink-2">
-              <Button
-                variant="outline"
-                size="icon-lg"
-                disabled={!speech || generating}
-                onClick={() => (player.playing ? player.pause() : speech && player.play(speech.url))}
-                aria-label={player.playing ? "Pause" : "Play"}
-              >
-                {player.playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={!stage}
+                  onClick={() => player.seek(-5)}
+                  aria-label="Back 5 seconds"
+                >
+                  <RotateCcwIcon />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon-lg"
+                  disabled={!stage}
+                  onClick={() => (player.playing ? player.pause() : stage && player.play(stage.url))}
+                  aria-label={player.playing ? "Pause" : "Play"}
+                >
+                  {player.playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={!stage}
+                  onClick={() => player.seek(5)}
+                  aria-label="Forward 5 seconds"
+                >
+                  <RotateCwIcon />
+                </Button>
+              </div>
               <span>{formatSeconds(generating ? 0 : player.time)}</span>
               <div className="relative h-0.5 flex-1 overflow-hidden bg-line">
                 {generating ? (
@@ -292,16 +309,16 @@ export function Studio() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!speech || generating}
+                disabled={!stage}
                 onClick={() => player.setRate(RATES[(RATES.indexOf(player.rate) + 1) % RATES.length])}
                 aria-label={`Playback speed ${player.rate}×`}
                 className="font-mono max-sm:hidden"
               >
                 {player.rate.toFixed(1)}×
               </Button>
-              {speech && !generating ? (
+              {stage ? (
                 <Button asChild variant="outline" size="icon" className="max-sm:hidden">
-                  <a href={speech.url} download={`murmur-${speech.voice.name.split(" ")[0].toLowerCase()}.mp3`} aria-label="Download">
+                  <a href={stage.url} download={downloadName(stage.voice)} aria-label="Download">
                     <DownloadIcon />
                   </a>
                 </Button>

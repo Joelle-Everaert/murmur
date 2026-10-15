@@ -1,39 +1,33 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState } from "react";
-import { ChevronDownIcon, DownloadIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { startTransition, useEffect, useRef, useState, ViewTransition } from "react";
+import { ChevronDownIcon, ClockIcon, DownloadIcon, LayoutGridIcon, ListIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { EffectsSummary } from "@/components/effects-summary";
 import { EmptyHistory } from "@/components/empty-history";
+import { FilterSelect } from "@/components/filter-select";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { Button } from "@/components/ui/button";
-import type { HistoryItem } from "@/lib/history";
+import { effectNames } from "@/lib/effects";
+import { BARS, useHistory } from "@/lib/history";
+import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
-import { fakeEnvelope } from "@/lib/voices";
-
-// TODO: replay is simulated with a timer and stays in the row until rows carry audio for the studio player.
-const TICK_MS = 100;
+import { downloadName, shortName } from "@/lib/voices";
 
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-// Rows generated since the previous visit enter with the tint.
-let lastVisit = Date.now();
+type Layout = "grid" | "list";
 
-type Playback = { createdAt: number; durationMs: number; elapsed: number };
+const LAYOUT_KEY = "history-layout";
 
-const BARS = 32;
-
-// TODO: peaks hashed from the text until rows carry decoded audio to measure.
-function fakePeaks(text: string) {
-  let seed = 0;
-  for (const char of text) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) | 0;
-  return Array.from({ length: BARS }, (_, i) => {
-    seed = (Math.imul(seed, 1103515245) + 12345) | 0;
-    const noise = ((seed >>> 16) & 0x7fff) / 0x7fff;
-    // Speech swells in the middle and trails off at both ends.
-    const envelope = Math.sin((Math.PI * (i + 0.5)) / BARS) ** 0.6;
-    return 0.14 + 0.86 * noise * envelope;
-  });
+// Throws on the server, where it falls back to the grid; the toggle only renders once rows exist, after hydration.
+function storedLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "list" ? "list" : "grid";
+  } catch {
+    return "grid";
+  }
 }
 
 function dayLabel(time: number) {
@@ -45,205 +39,290 @@ function dayLabel(time: number) {
   return DAY.format(time);
 }
 
-export function History({ items }: { items: HistoryItem[] }) {
+function TakeText({ text }: { text: string }) {
+  // The capture group keeps the audio tags, at the odd indexes.
+  return text.split(/(\[[^\]]+\])/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="font-mono text-[0.86em] text-ink-3">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+// Four lines in the grid, two in the list; past that the text fades out and "Show more" unfolds the card in place.
+function ClampedTake({ text, list }: { text: string; list: boolean }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  // Measured only while clamped: once unfolded the text always fits. Switching layout resizes the box, which re-measures.
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || expanded) return;
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    // Sora landing after mount can rewrap the text without resizing the clamped box, which the observer would miss.
+    document.fonts.ready.then(measure);
+    return () => observer.disconnect();
+  }, [expanded]);
+
+  const clamped = overflows && !expanded;
+  return (
+    <>
+      <p
+        ref={ref}
+        className={cn(
+          "min-h-[calc(1.65em*3)] text-[15px] leading-[1.65] text-pretty",
+          !expanded && "max-h-[calc(1.65em*4)] overflow-hidden",
+          list && "md:min-h-0 md:max-w-[72ch]",
+          list && !expanded && "md:max-h-[calc(1.65em*2)]",
+          clamped && "[mask-image:linear-gradient(#000_calc(100%-2.3em),transparent)]",
+        )}
+      >
+        <TakeText text={text} />
+      </p>
+      {overflows && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="mt-2 flex cursor-pointer items-center gap-1 rounded-sm text-[13px] font-medium text-ink outline-none focus-visible:ring-1 focus-visible:ring-ink"
+        >
+          {expanded ? "Show less" : "Show more"}
+          <ChevronDownIcon className={cn("size-3.5 transition-transform", expanded && "rotate-180")} />
+        </button>
+      )}
+    </>
+  );
+}
+
+export function History() {
+  const items = useHistory();
   const [query, setQuery] = useState("");
   const [voiceId, setVoiceId] = useState("all");
-  const [playback, setPlayback] = useState<Playback | null>(null);
-  // TODO: read once per mount, but Cache Components keeps this page alive between visits, so it goes stale once generation adds rows; refresh it on show then.
-  const [since] = useState(() => lastVisit);
+  const [layout, setLayout] = useState(storedLayout);
+  // Rows generated after this enter with the tint; the store only holds this session's takes, so all of them on the first visit.
+  const [since, setSince] = useState(0);
+  const player = usePlayer();
+  const [currentUrl, setCurrentUrl] = useState<string | null>(null);
   const theme = useTheme();
 
-  // Runs when Cache Components hides the page: leaving History stops the replay instead of freezing it mid-way.
-  useLayoutEffect(
-    () => () => {
-      lastVisit = Date.now();
-      setPlayback(null);
-    },
-    [],
-  );
+  // Runs when Cache Components hides the page, which it keeps alive between visits.
+  useEffect(() => () => setSince(Date.now()), []);
 
-  const playingAt = playback?.createdAt;
-  useEffect(() => {
-    if (playingAt === undefined) return;
-    const tick = setInterval(
-      () =>
-        setPlayback((active) =>
-          active && active.elapsed + TICK_MS < active.durationMs ? { ...active, elapsed: active.elapsed + TICK_MS } : null,
-        ),
-      TICK_MS,
-    );
-    return () => clearInterval(tick);
-  }, [playingAt]);
-
-  const voices = [...new Map(items.map((item) => [item.voice.voice_id, item.voice])).values()];
+  const voices = Map.groupBy(items, (item) => item.voice.voice_id);
   const search = query.trim().toLowerCase();
   const shown = items.filter(
     (item) => (voiceId === "all" || item.voice.voice_id === voiceId) && item.text.toLowerCase().includes(search),
   );
   const days = Map.groupBy(shown, (item) => dayLabel(item.createdAt));
+  const list = layout === "list";
+
+  function chooseLayout(next: Layout) {
+    // A transition, so each card's <ViewTransition> slides it to its new place.
+    startTransition(() => setLayout(next));
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {}
+  }
+
+  function toggle(url: string) {
+    if (player.playing && url === currentUrl) return player.pause();
+    setCurrentUrl(url);
+    player.play(url);
+  }
+
+  if (items.length === 0) {
+    return (
+      <main className="page-container flex flex-1 flex-col px-4 py-7 sm:px-7">
+        <EmptyHistory />
+      </main>
+    );
+  }
 
   return (
-    <main className="page-container flex flex-1 flex-col px-4 py-7 sm:px-7">
-      <div className="flex flex-1 flex-col rounded-lg border bg-surface p-2 sm:p-3">
-        {items.length === 0 ? (
-          <EmptyHistory />
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-4 px-2 pt-3 sm:px-4 sm:pt-4">
-              <div className="mr-auto max-sm:w-full">
-                <div className="flex items-baseline gap-3">
-                  <h1 className="text-[30px] leading-tight">History</h1>
-                  <span className="font-mono text-xs text-ink-2">
-                    {items.length} {items.length === 1 ? "take" : "takes"} ·{" "}
-                    {formatSeconds(items.reduce((total, item) => total + item.durationMs, 0))}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-ink-2">
-                  Kept for this session only. Reloading the page clears it, so download anything you want to keep.
-                </p>
-              </div>
-              <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-line-2 bg-surface px-4 transition focus-within:border-ink pointer-coarse:h-11 sm:w-[250px] sm:flex-none">
-                <SearchIcon className="size-4 shrink-0 text-ink-2" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search text"
-                  aria-label="Search history"
-                  className="w-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3"
-                />
-              </label>
-              <label className="relative flex h-10 items-center rounded-full border border-line-2 bg-surface transition focus-within:border-ink pointer-coarse:h-11">
-                <select
-                  value={voiceId}
-                  onChange={(event) => setVoiceId(event.target.value)}
-                  aria-label="Voice"
-                  className="h-full appearance-none rounded-full bg-transparent pr-9 pl-4 text-sm outline-none"
+    <main className="page-container flex-1 px-4 pt-10 pb-16 sm:px-7">
+      <div className="flex flex-wrap items-end justify-between gap-x-7 gap-y-5">
+        <div>
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-[32px] leading-tight">History</h1>
+            <span className="font-mono text-xs text-ink-2">
+              {items.length} {items.length === 1 ? "take" : "takes"} ·{" "}
+              {formatSeconds(items.reduce((total, item) => total + item.durationMs, 0))}
+            </span>
+          </div>
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-2">
+            <ClockIcon className="size-3.5 shrink-0" />
+            Kept for this session only. Reloading the page clears it, so download anything you want to keep.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 max-sm:w-full">
+          <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-line-2 bg-surface px-4 transition focus-within:border-ink pointer-coarse:h-11 sm:w-[280px] sm:flex-none">
+            <SearchIcon className="size-4 shrink-0 text-ink-2" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search text"
+              aria-label="Search history"
+              // iOS zooms into any field under 16px on focus.
+              className="w-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3 pointer-coarse:text-base"
+            />
+          </label>
+          <FilterSelect
+            label="Voice"
+            value={voiceId}
+            onChange={setVoiceId}
+            options={[
+              { value: "all", label: "All voices", count: items.length },
+              ...[...voices].map(([id, takes]) => ({
+                value: id,
+                label: shortName(takes[0].voice),
+                count: takes.length,
+              })),
+            ]}
+          />
+          {/* Below md both layouts are the same stacked card. */}
+          <div role="group" aria-label="Layout" className="flex rounded-full border border-line-2 bg-surface p-[3px] max-md:hidden">
+            {(["grid", "list"] as const).map((option) => {
+              const Icon = option === "grid" ? LayoutGridIcon : ListIcon;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={layout === option}
+                  aria-label={option === "grid" ? "Grid" : "List"}
+                  onClick={() => chooseLayout(option)}
+                  className={cn(
+                    "grid h-8 w-9 cursor-pointer place-items-center rounded-full text-ink-2 transition-colors outline-none hover:text-ink focus-visible:ring-1 focus-visible:ring-ink",
+                    layout === option && "bg-ink text-paper hover:text-paper",
+                  )}
                 >
-                  <option value="all">All voices</option>
-                  {voices.map((voice) => (
-                    <option key={voice.voice_id} value={voice.voice_id}>
-                      {voice.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDownIcon className="pointer-events-none absolute right-3.5 size-4 text-ink-2" />
-              </label>
-            </div>
-
-            {shown.length === 0 && (
-              <p className="px-4 py-10 text-center text-sm text-ink-2">No generations match your search.</p>
-            )}
-
-            {[...days].map(([day, rows]) => (
-              <section
-                key={day}
-                className="mt-4 grid grid-cols-[minmax(0,1fr)] border-t px-1 pt-3 first-of-type:mt-6 sm:px-2 lg:grid-cols-[120px_minmax(0,1fr)] lg:gap-x-4"
-              >
-                {/* Desktop: a rail beside the takes, held in view while its day scrolls. */}
-                <div className="flex items-baseline gap-2 px-2 pt-2 pb-1 lg:sticky lg:top-4 lg:block lg:self-start lg:px-2 lg:pt-4">
-                  <h2 className="text-sm">{day}</h2>
-                  <p className="font-mono text-xs text-ink-2">
-                    {rows.length} {rows.length === 1 ? "take" : "takes"}
-                  </p>
-                </div>
-                <ul>
-                  {rows.map((item) => {
-                    const isPlaying = item.createdAt === playingAt;
-                    const duration = formatSeconds(item.durationMs);
-                    const progress = isPlaying ? (playback?.elapsed ?? 0) / item.durationMs : 0;
-                    return (
-                      <li
-                        key={item.createdAt}
-                        className={cn(
-                          "group relative flex items-center gap-4 rounded-lg px-3 py-3 transition-colors hover:bg-paper max-sm:gap-3 max-sm:px-2",
-                          isPlaying && "bg-paper",
-                          item.createdAt > since && "animate-enter-tint motion-reduce:animate-none",
-                        )}
-                      >
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          onClick={() => setPlayback(isPlaying ? null : { createdAt: item.createdAt, durationMs: item.durationMs, elapsed: 0 })}
-                          aria-label={`${isPlaying ? "Pause" : "Replay"} ${item.voice.name}, ${duration}`}
-                          className={cn("cursor-pointer", isPlaying && "border-cobalt bg-cobalt text-paper hover:bg-cobalt hover:text-paper")}
-                        >
-                          {isPlaying ? <PauseIcon className="size-3 fill-current" /> : <PlayIcon className="size-3 fill-current" />}
-                        </Button>
-
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[15px]">{item.text}</p>
-                          <p className="mt-0.5 text-xs text-ink-2">
-                            {Date.now() - item.createdAt < 60_000 ? "Just now" : TIME.format(item.createdAt)}
-                            <span className="sm:hidden"> · {item.voice.name}</span>
-                          </p>
-                        </div>
-
-                        <div className="flex w-32 items-center gap-3 text-sm max-sm:hidden">
-                          <span
-                            className={cn(
-                              "size-10 shrink-0 rounded-sm bg-paper p-1 transition-colors group-hover:bg-surface",
-                              isPlaying && "bg-surface",
-                            )}
-                          >
-                            <ParticleSphere
-                              voiceId={item.voice.voice_id}
-                              theme={theme}
-                              live={isPlaying}
-                              mode={isPlaying ? "playing" : "idle"}
-                              getAmplitude={fakeEnvelope}
-                            />
-                          </span>
-                          {item.voice.name}
-                        </div>
-
-                        <div aria-hidden className="flex h-7 w-36 items-center gap-0.5 max-md:hidden">
-                          {fakePeaks(item.text).map((peak, i) => (
-                            <span
-                              key={i}
-                              style={{ height: `${peak * 100}%` }}
-                              className={cn(
-                                "flex-1 rounded-full bg-line-2 transition-colors group-hover:bg-ink-3",
-                                i / BARS < progress && "bg-cobalt group-hover:bg-cobalt",
-                              )}
-                            />
-                          ))}
-                        </div>
-
-                        <span className={cn("w-9 text-right font-mono text-sm text-ink-2", isPlaying && "text-cobalt")}>
-                          {duration}
-                        </span>
-
-                        {item.url ? (
-                          <Button asChild variant="outline" size="icon">
-                            <a href={item.url} download={`murmur-${item.voice.name.toLowerCase()}.mp3`} aria-label={`Download ${item.voice.name}, ${duration}`}>
-                              <DownloadIcon />
-                            </a>
-                          </Button>
-                        ) : (
-                          <Button variant="outline" size="icon" disabled aria-label={`Download ${item.voice.name}, ${duration}`}>
-                            <DownloadIcon />
-                          </Button>
-                        )}
-
-                        {/* The waveform shows progress from md up; below, the thin line does. */}
-                        {isPlaying && (
-                          <div className="absolute right-3 bottom-1 left-16 h-0.5 bg-line max-sm:right-2 max-sm:left-14 md:hidden">
-                            <div
-                              className="h-full bg-cobalt transition-[width] duration-100 ease-linear"
-                              style={{ width: `${progress * 100}%` }}
-                            />
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
-          </>
-        )}
+                  <Icon className="size-4" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
+
+      {shown.length === 0 && <p className="py-14 text-center text-sm text-ink-2">No generations match your search.</p>}
+
+      {[...days].map(([day, rows]) => (
+        <section key={day} className="mt-10">
+          <div className="flex items-baseline gap-2.5">
+            <h2 className="text-[15px] font-medium">{day}</h2>
+            <p className="font-mono text-xs text-ink-2">
+              {rows.length} {rows.length === 1 ? "take" : "takes"}
+            </p>
+            <span className="h-px flex-1 self-center bg-line" />
+          </div>
+          <ul
+            className={cn(
+              "mt-4 grid gap-4",
+              // Cards share their row's height, except while one is unfolded: then it alone grows instead of stretching its neighbours.
+              list ? "md:gap-2" : "grid-cols-[repeat(auto-fill,minmax(min(330px,100%),1fr))] has-[[aria-expanded=true]]:items-start",
+            )}
+          >
+            {rows.map((item) => {
+              const isPlaying = player.playing && item.url === currentUrl;
+              const duration = formatSeconds(item.durationMs);
+              // Kept while paused, like the studio player; a take that played to its end goes back to grey.
+              const progress =
+                item.url === currentUrl && player.time < player.duration ? player.time / player.duration : 0;
+              const time = Date.now() - item.createdAt < 60_000 ? "Just now" : TIME.format(item.createdAt);
+              const hasEffects = effectNames(item.effects).length > 0;
+              return (
+                // Only the layout switch animates; navigation and filtering swap the cards instantly.
+                <ViewTransition key={item.url} default="none" update="history-take">
+                  <li
+                    className={cn(
+                      "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition duration-200",
+                      list &&
+                        "md:grid md:grid-cols-[170px_minmax(0,1fr)_auto] md:items-center md:has-[[aria-expanded=true]]:items-start md:gap-6 md:py-4 xl:grid-cols-[220px_minmax(0,1fr)_auto] xl:gap-8",
+                      isPlaying && "border-cobalt",
+                      isPlaying && (list ? "md:shadow-around" : "shadow-soft"),
+                      item.createdAt > since && "animate-enter-tint motion-reduce:animate-none",
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="size-11 shrink-0 rounded-sm bg-paper p-1">
+                        <ParticleSphere
+                          voiceId={item.voice.voice_id}
+                          theme={theme}
+                          live={isPlaying}
+                          mode={isPlaying ? "playing" : "idle"}
+                          getAmplitude={player.getAmplitude}
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{shortName(item.voice)}</p>
+                        <p className="truncate text-xs text-ink-2">{item.voice.labels.join(" · ")}</p>
+                      </div>
+                      <span className={cn("ml-auto self-start font-mono text-xs whitespace-nowrap text-ink-2", list && "md:hidden")}>
+                        {time}
+                      </span>
+                    </div>
+
+                    <div className={cn("mt-[18px] flex-1", list && "md:mt-0")}>
+                      <ClampedTake text={item.text} list={list} />
+                      {/* The list moves the time from the card's corner into this line. */}
+                      {(list || hasEffects) && (
+                        <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-ink-2">
+                          {list && <span className="font-mono max-md:hidden">{time}</span>}
+                          {list && hasEffects && <span className="size-[3px] shrink-0 rounded-full bg-current max-md:hidden" />}
+                          <EffectsSummary effects={item.effects} />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={cn("mt-[18px] flex items-center gap-3 border-t pt-3.5", list && "md:mt-0 md:gap-4 md:border-0 md:pt-0")}>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => toggle(item.url)}
+                        aria-label={`${isPlaying ? "Pause" : "Play"} ${shortName(item.voice)}, ${duration}`}
+                        className={cn("cursor-pointer", isPlaying && "border-cobalt bg-cobalt text-paper hover:bg-cobalt hover:text-paper")}
+                      >
+                        {isPlaying ? <PauseIcon className="size-3 fill-current" /> : <PlayIcon className="size-3 fill-current" />}
+                      </Button>
+
+                      <div aria-hidden className={cn("flex h-7 flex-1 items-center gap-0.5", list && "md:w-28 md:flex-none xl:w-[168px]")}>
+                        {item.peaks.map((peak, i) => (
+                          <span
+                            key={i}
+                            style={{ height: `${peak * 100}%` }}
+                            className={cn(
+                              "flex-1 rounded-full bg-line-2 transition-colors",
+                              i / BARS < progress && "bg-cobalt",
+                            )}
+                          />
+                        ))}
+                      </div>
+
+                      <span className={cn("w-9 text-right font-mono text-sm text-ink-2", isPlaying && "text-cobalt")}>{duration}</span>
+
+                      <Button asChild variant="outline" size="icon">
+                        <a
+                          href={item.url}
+                          download={downloadName(item.voice)}
+                          aria-label={`Download ${shortName(item.voice)}, ${duration}`}
+                        >
+                          <DownloadIcon />
+                        </a>
+                      </Button>
+                    </div>
+                  </li>
+                </ViewTransition>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </main>
   );
 }

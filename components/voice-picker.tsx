@@ -18,7 +18,7 @@ import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
 import { useVoices } from "@/lib/use-voices";
-import type { Voice } from "@/lib/voices";
+import { shortName, type Voice } from "@/lib/voices";
 
 // Mirrors a voice card: tile, name, labels and the Preview pill.
 export function VoiceCardsLoading() {
@@ -119,7 +119,8 @@ function PickerBody({ current, onChoose }: PickerProps) {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search voices"
             aria-label="Search voices"
-            className="w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-3"
+            // iOS zooms into any field under 16px on focus.
+            className="w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-3 pointer-coarse:text-base"
           />
         </label>
         <FilterSelect
@@ -240,7 +241,7 @@ function PickerBody({ current, onChoose }: PickerProps) {
           </Button>
         </DialogClose>
         <Button disabled={!selected} onClick={() => selected && onChoose(selected)} className="max-sm:h-12 max-sm:flex-1">
-          {selected ? `Use ${selected.name}` : "Use voice"}
+          {selected ? `Use ${shortName(selected)}` : "Use voice"}
         </Button>
       </DialogFooter>
     </>

@@ -18,6 +18,8 @@ export function usePlayer() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const analyserRef = useRef<AnalyserNode>(null);
   const samplesRef = useRef<Float32Array<ArrayBuffer>>(null);
+  // Outlives the Audio, so the one created when the page shows again picks the same file back up.
+  const urlRef = useRef<string>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -35,6 +37,7 @@ export function usePlayer() {
     };
     const events = ["play", "pause", "ended", "timeupdate", "durationchange"];
     events.forEach((event) => audio.addEventListener(event, sync));
+    if (urlRef.current) audio.src = urlRef.current;
     audioRef.current = audio;
     return () => {
       audio.pause();
@@ -47,6 +50,7 @@ export function usePlayer() {
 
   // Loads without playing, so the duration shows before the first play.
   function load(url: string) {
+    urlRef.current = url;
     const audio = audioRef.current;
     if (audio && audio.src !== url) audio.src = url;
   }
@@ -73,6 +77,11 @@ export function usePlayer() {
     audioRef.current?.pause();
   }
 
+  function seek(seconds: number) {
+    const audio = audioRef.current;
+    if (audio) audio.currentTime = Math.max(0, audio.currentTime + seconds);
+  }
+
   function setRate(next: number) {
     setRateState(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
@@ -88,5 +97,5 @@ export function usePlayer() {
     return Math.min(1, Math.sqrt(sum / samples.length) * GAIN);
   }
 
-  return { playing, time, duration, rate, load, play, pause, setRate, getAmplitude };
+  return { playing, time, duration, rate, load, play, pause, seek, setRate, getAmplitude };
 }

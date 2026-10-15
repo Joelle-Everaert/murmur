@@ -78,8 +78,8 @@
     }
   }
 
-  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
-  --shadow-around: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0 20px rgb(0 0 0 / 0.08);
+  --shadow-soft: var(--elevation-soft);
+  --shadow-around: var(--elevation-around);
 }
 
 :root {
@@ -92,6 +92,8 @@
   --ink-3: #8a8a86;
   --cobalt: #2f5bd3;
   --word-tint: #edf1fc;
+  --elevation-soft: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
+  --elevation-around: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0 20px rgb(0 0 0 / 0.08);
 
   --destructive: oklch(0.577 0.245 27.325);
   --radius: 1rem;
@@ -107,6 +109,9 @@
   --ink-3: #7a7a77;
   --cobalt: #86a6ff;
   --word-tint: #1b2440;
+  /* A black shadow vanishes on the near-black paper; dark mode lifts cards with a light edge and a faint glow instead. */
+  --elevation-soft: 0 0 0 1px rgb(255 255 255 / 0.12), 0 8px 24px rgb(255 255 255 / 0.05);
+  --elevation-around: 0 0 0 1px rgb(255 255 255 / 0.12), 0 0 20px rgb(255 255 255 / 0.06);
 
   --destructive: oklch(0.704 0.191 22.216);
 }
@@ -146,5 +151,28 @@
   h2,
   h3 {
     @apply font-heading font-medium tracking-tight;
+  }
+}
+
+/* History cards sliding between grid and list: the snapshots keep their size and the card clips them, so the text doesn't stretch while the box morphs. */
+::view-transition-group(.history-take) {
+  animation-duration: 350ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+::view-transition-image-pair(.history-take) {
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+::view-transition-old(.history-take),
+::view-transition-new(.history-take) {
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
   }
 }

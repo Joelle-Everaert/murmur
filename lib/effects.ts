@@ -59,6 +59,10 @@ export function effectNames(effects: AudioEffects) {
   return EFFECTS.flatMap(({ kind, options }) => options.find(({ id }) => id === effects[kind])?.name ?? []);
 }
 
+export function effectsLabel(effects: AudioEffects) {
+  return effectNames(effects).join(" + ").toLowerCase();
+}
+
 export function sameEffects(a: AudioEffects, b: AudioEffects) {
   return EFFECT_KINDS.every((kind) => a[kind] === b[kind]);
 }
