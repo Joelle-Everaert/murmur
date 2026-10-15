@@ -15,7 +15,7 @@ export type HistoryItem = {
   peaks: number[];
 };
 
-export const BARS = 32;
+export const PEAKS = 200;
 
 // Kept in memory only: the session's takes, newest first, gone on reload.
 let items: HistoryItem[] = [];
@@ -36,14 +36,14 @@ export function useHistory() {
   return useSyncExternalStore(subscribe, () => items, () => NONE);
 }
 
-// Loudness of each slice of the take, scaled so the loudest bar fills the height.
+// Loudness of each slice of the take, scaled so the loudest one fills the height.
 export function measurePeaks(samples: Float32Array) {
-  const size = Math.max(1, Math.floor(samples.length / BARS));
-  const levels = Array.from({ length: BARS }, (_, bar) => {
+  const size = Math.max(1, Math.floor(samples.length / PEAKS));
+  const levels = Array.from({ length: PEAKS }, (_, peak) => {
     let sum = 0;
-    for (let i = bar * size; i < (bar + 1) * size && i < samples.length; i++) sum += samples[i] * samples[i];
+    for (let i = peak * size; i < (peak + 1) * size && i < samples.length; i++) sum += samples[i] * samples[i];
     return Math.sqrt(sum / size);
   });
   const loudest = Math.max(...levels) || 1;
-  return levels.map((level) => 0.14 + 0.86 * (level / loudest));
+  return levels.map((level) => level / loudest);
 }

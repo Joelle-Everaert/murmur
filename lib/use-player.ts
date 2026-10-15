@@ -77,14 +77,19 @@ export function usePlayer() {
     audioRef.current?.pause();
   }
 
-  function seek(seconds: number) {
+  // Also works on a file that hasn't loaded yet: the browser holds the position until it can play from there.
+  function seek(ms: number) {
     const audio = audioRef.current;
-    if (audio) audio.currentTime = Math.max(0, audio.currentTime + seconds);
+    if (audio) audio.currentTime = Math.max(0, ms / 1000);
   }
 
   function setRate(next: number) {
     setRateState(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
+  }
+
+  function getTime() {
+    return (audioRef.current?.currentTime ?? 0) * 1000;
   }
 
   function getAmplitude() {
@@ -97,5 +102,5 @@ export function usePlayer() {
     return Math.min(1, Math.sqrt(sum / samples.length) * GAIN);
   }
 
-  return { playing, time, duration, rate, load, play, pause, seek, setRate, getAmplitude };
+  return { playing, time, duration, rate, load, play, pause, seek, setRate, getTime, getAmplitude };
 }
