@@ -6,6 +6,7 @@ import type { ApiError } from "@/components/stage-error";
 import type { AudioEffects } from "@/lib/effects";
 import { addToHistory, measurePeaks, useHistory, type HistoryItem } from "@/lib/history";
 import type { Voice } from "@/lib/voices";
+import type { Word } from "@/lib/words";
 
 type SpeechRequest = { text: string; voice: Voice; effects: AudioEffects; signal: AbortSignal };
 
@@ -16,7 +17,7 @@ class SpeechError extends Error {
 }
 
 async function requestSpeech({ text, voice, effects, signal }: SpeechRequest): Promise<HistoryItem> {
-  const response = await fetch("/api/tts", {
+  const response = await fetch("/api/tts/timestamps", {
     method: "POST",
     body: JSON.stringify({ text, voice_id: voice.voice_id, audio_effects: effects }),
     signal,
@@ -25,7 +26,8 @@ async function requestSpeech({ text, voice, effects, signal }: SpeechRequest): P
     const { code } = await response.json().catch(() => ({}));
     throw new SpeechError(code === "network" ? "network" : "unknown");
   }
-  const blob = await response.blob();
+  const { audio: base64, words }: { audio: string; words: Word[] } = await response.json();
+  const blob = await (await fetch(`data:audio/mpeg;base64,${base64}`)).blob();
 
   // Decoded only to measure the duration and the waveform. An offline context needs no user gesture, unlike a live
   // AudioContext in Safari. If decoding fails, the take is kept with a flat waveform: its characters are already paid for.
@@ -46,6 +48,7 @@ async function requestSpeech({ text, voice, effects, signal }: SpeechRequest): P
     durationMs: (audio?.duration ?? (await mediaDuration(url))) * 1000,
     url,
     peaks: measurePeaks(audio?.getChannelData(0) ?? new Float32Array()),
+    words,
   };
 }
 

@@ -1,3 +1,5 @@
+import { bisector } from "d3-array";
+
 export type Alignment = {
   characters: string[];
   character_start_times_seconds: number[];
@@ -21,4 +23,11 @@ export function groupWords({ characters, character_start_times_seconds: starts, 
     }
   });
   return words;
+}
+
+const byStart = bisector((word: Word) => word.start);
+
+// The last word to have started, so a pause between two words keeps the first one lit; -1 before the first.
+export function currentWord(words: Word[], seconds: number) {
+  return byStart.right(words, seconds) - 1;
 }

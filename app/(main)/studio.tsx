@@ -9,6 +9,7 @@ import { ExampleChips } from "@/components/example-chips";
 import { Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { StageError } from "@/components/stage-error";
+import { SpokenText } from "@/components/spoken-text";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
@@ -75,6 +76,7 @@ export function Studio() {
   const stage = generating ? null : speech;
   const stageVoice = stage?.voice ?? voice;
   const stageEffects = stage?.effects ?? effects;
+  const spokenWords = player.playing && stage?.words.length ? stage.words : null;
   const voicesLoading = !stageVoice && voices.isPending;
   const status = voicesLoading
     ? "loading"
@@ -111,8 +113,7 @@ export function Studio() {
       {/* min-w-0: otherwise the unwrapped chip row widens the grid column past the screen. */}
       <section className="flex min-w-0 flex-col">
         {/* Mobile opens on the stage, so the heading only stays for screen readers. */}
-        <p className="text-xs text-ink-2 max-lg:hidden">New generation</p>
-        <h1 className="mt-1 text-[32px] leading-tight max-lg:sr-only">
+        <h1 className="text-[32px] leading-tight max-lg:sr-only">
           Write something worth hearing.
         </h1>
 
@@ -123,20 +124,26 @@ export function Studio() {
           >
             Text
           </label>
-          <textarea
-            ref={textRef}
-            id="text"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            disabled={generating}
-            placeholder="Type your text with audio tags (like [laughs]) to turn into expressive speech…"
-            rows={4}
-            className="block w-full resize-none bg-transparent px-[18px] pt-2 pb-4 text-[17px] leading-[1.6] outline-none placeholder:text-ink-3"
-          />
+          {spokenWords ? (
+            <SpokenText words={spokenWords} getTime={player.getTime} />
+          ) : (
+            <textarea
+              ref={textRef}
+              id="text"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              disabled={generating}
+              placeholder="Type your text with audio tags (like [laughs]) to turn into expressive speech…"
+              rows={4}
+              className="block w-full resize-none bg-transparent px-[18px] pt-2 pb-4 text-[17px] leading-[1.6] outline-none placeholder:text-ink-3"
+            />
+          )}
           <div className="flex items-center justify-between gap-4 border-t px-[18px] py-3 text-xs text-ink-2">
             {/* Same height as the tag row, so the card doesn't jump when a generation starts. */}
-            {generating ? (
-              <span className="flex min-h-6 items-center pointer-coarse:min-h-11">Locked while generating</span>
+            {generating || spokenWords ? (
+              <span className="flex min-h-6 items-center pointer-coarse:min-h-11">
+                {generating ? "Locked while generating" : "Following along word by word"}
+              </span>
             ) : (
               <div
                 role="group"
@@ -221,7 +228,7 @@ export function Studio() {
         <EffectsCard value={effects} onChange={setEffects} disabled={generating} />
 
         {/* Mobile: pinned to the bottom of the screen while the column scrolls under it. */}
-        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
+        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-4">
           {/* aria-disabled rather than disabled while generating: a disabled button drops its focus to <body>. */}
           <Button
             ref={generateRef}
