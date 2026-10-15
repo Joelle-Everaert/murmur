@@ -1,28 +1,32 @@
 // No "use client": it takes a function prop, so it is always rendered from a client component.
 // Reproduction of visualizer 4a, tuned in Claude Design.
 // D3: scales and colour ramp only. Motion: transition values. Canvas 2D + rAF: rendering.
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   animate,
   useMotionValue,
   useReducedMotion,
+  type AnimationPlaybackControls,
   type MotionValue,
 } from "motion/react";
 import { scaleLinear, scalePow } from "d3-scale";
-import { interpolateLab, interpolateRgb, quantize } from "d3-interpolate";
+import { interpolateLab, interpolateObject, interpolateRgb, quantize } from "d3-interpolate";
 import type { Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-// `far` is the grey of the back dots, tuned per theme.
+// `far` is the grey of the back dots, tuned per theme. `surface` and `paper` mirror the tokens in app/globals.css: a canvas
+// can't read a CSS variable.
 const COLORS = {
   light: {
     surface: "#FFFFFF",
+    paper: "#F7F7F5",
     ink: "#141414",
     far: "#B0B0AC",
     cobalt: "#2F5BD3",
   },
   dark: {
     surface: "#151515",
+    paper: "#0C0C0C",
     ink: "#F2F2EF",
     far: "#5C5C59",
     cobalt: "#86A6FF",
@@ -38,6 +42,8 @@ const TRAIL = 0.24; // panel colour laid over each frame instead of clearing
 const BAND_PERIOD = 1.9; // s, pole to pole
 const SHIMMER_PERIOD = 1.9; // s, edge to edge
 const FOLLOW = 0.16; // amplitude follow rate per frame, ≈100ms at 60fps
+const VOICE_BLEND = { duration: 0.5, ease: [0.65, 0, 0.35, 1] } as const;
+const SETTLE_MS = 500; // long enough for the amplitude follow to fall below a visible spike
 const STEPS = 16; // colour ramp resolution, per axis
 
 // Voice signature: three independent bytes of an FNV-1a hash of voice_id.
@@ -92,7 +98,6 @@ function buildStyle(theme: Theme) {
   const colors = COLORS[theme];
   const byDepth = interpolateLab(colors.far, colors.ink);
   return {
-    surface: colors.surface,
     // ramp[depthStep * STEPS + heatStep]: far grey → ink with depth, then towards cobalt with heat.
     ramp: Array.from({ length: STEPS }, (_, i) =>
       quantize(interpolateRgb(byDepth(i / (STEPS - 1)), colors.cobalt), STEPS),
@@ -108,11 +113,13 @@ function buildStyle(theme: Theme) {
   };
 }
 
-type Look = { theme: Theme; voiceId: string; background?: string };
+type Panel = "surface" | "paper";
 
-function deriveLook({ theme, voiceId, background }: Look) {
+type Look = { theme: Theme; voiceId: string; panel: Panel };
+
+function deriveLook({ theme, voiceId, panel }: Look) {
   const style = buildStyle(theme);
-  const trailColor = background ?? style.surface;
+  const trailColor = COLORS[theme][panel];
   // A plain 24% fade stalls a few levels short of the panel (8-bit rounding) and leaves ghosts.
   // So each frame pushes past the panel colour (dark: fade towards a darker grey; light: add a few
   // levels, since nothing is lighter than white), then a lighten/darken pass snaps it back exactly.
@@ -132,6 +139,8 @@ type SphereOptions = {
   ghost: MotionValue<number>;
   /** Rotation, kept by the caller so a restart (theme, voice) doesn't jump. */
   yaw: { current: number };
+  /** Noise time in seconds, kept the same way: a still frame freezes where the live sphere stopped. */
+  clock: { current: number };
   /** Target amplitude for this frame, 0 when not playing. */
   readAmplitude: () => number;
 };
@@ -139,7 +148,7 @@ type SphereOptions = {
 // The canvas engine, no React: draws until the returned function stops it.
 function startSphere(
   canvas: HTMLCanvasElement,
-  { animated, readLook, speed, band, ghost, yaw, readAmplitude }: SphereOptions,
+  { animated, readLook, speed, band, ghost, yaw, clock, readAmplitude }: SphereOptions,
 ) {
   const ctx = canvas.getContext("2d")!;
   let look = readLook();
@@ -159,16 +168,26 @@ function startSphere(
   let raf = 0;
   let lastFrame = performance.now();
   let smoothedAmplitude = 0;
+  let voiceBlend: AnimationPlaybackControls | undefined;
 
   function draw(time: number, amplitude: number, bandStrength: number, ghostStrength: number) {
     // Hides the server-rendered stand-in, now that the canvas shows the sphere.
     canvas.dataset.started = "";
     const next = readLook();
-    if (next.theme !== look.theme || next.voiceId !== look.voiceId || next.background !== look.background) {
+    if (next.theme !== look.theme || next.voiceId !== look.voiceId || next.panel !== look.panel) {
       // The trail snap only pulls towards the panel from one side, so a new panel colour starts from a clean fill.
-      const newPanel = next.theme !== look.theme || next.background !== look.background;
+      const newPanel = next.theme !== look.theme || next.panel !== look.panel;
+      const newVoice = next.voiceId !== look.voiceId;
+      const previous = voice;
       look = next;
       ({ style, trailColor, dark, fadeColor, voice } = deriveLook(look));
+      // Starts from the blended shape when a switch lands mid-blend, so the sphere never jumps.
+      if (newVoice && animated) {
+        const blend = interpolateObject(previous, voice);
+        voice = previous;
+        voiceBlend?.stop();
+        voiceBlend = animate(0, 1, { ...VOICE_BLEND, onUpdate: (t) => (voice = blend(t)) });
+      }
       if (newPanel && animated) {
         ctx.fillStyle = trailColor;
         ctx.fillRect(0, 0, width, height);
@@ -277,12 +296,14 @@ function startSphere(
   }
 
   function loop(now: number) {
+    const elapsed = Math.min(0.05, (now - lastFrame) / 1000);
     // Integrate rotation so speed changes never jump.
-    yaw.current += speed.get() * Math.min(0.05, (now - lastFrame) / 1000);
+    yaw.current += speed.get() * elapsed;
+    clock.current += elapsed;
     lastFrame = now;
     // Follow, not spring: tracks syllables without jitter, where a spring lags behind speech.
     smoothedAmplitude += (readAmplitude() - smoothedAmplitude) * FOLLOW;
-    draw(now / 1000, smoothedAmplitude, band.get(), ghost.get());
+    draw(clock.current, smoothedAmplitude, band.get(), ghost.get());
     raf = requestAnimationFrame(loop);
   }
 
@@ -309,7 +330,7 @@ function startSphere(
       dotColor = new Uint16Array(count);
       order = Uint16Array.from({ length: count }, (_, i) => i);
     }
-    if (!animated) draw(0, 0, 0, ghost.get());
+    if (!animated) draw(clock.current, 0, 0, ghost.get());
   });
   observer.observe(canvas);
   if (animated) raf = requestAnimationFrame(loop);
@@ -317,6 +338,7 @@ function startSphere(
   return () => {
     observer.disconnect();
     cancelAnimationFrame(raf);
+    voiceBlend?.stop();
   };
 }
 
@@ -332,8 +354,8 @@ type ParticleSphereProps = {
   reduced?: boolean;
   /** false renders one still frame (thumbnails). */
   live?: boolean;
-  /** Panel colour the trails fade into. Defaults to the theme's surface. */
-  background?: string;
+  /** Token behind the sphere, which the trails fade into. */
+  panel?: Panel;
   className?: string;
 };
 
@@ -344,13 +366,26 @@ export function ParticleSphere({
   getAmplitude,
   reduced: forceReduced = false,
   live = true,
-  background,
+  panel = "surface",
   className,
 }: ParticleSphereProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion() || forceReduced;
-  const animated = live && !reduced;
+  // A sphere that stops being live keeps drawing a moment, so its spikes settle before it freezes.
+  const [settling, setSettling] = useState(false);
+  const [wasLive, setWasLive] = useState(live);
+  if (live !== wasLive) {
+    setWasLive(live);
+    if (!live) setSettling(true);
+  }
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setSettling(false), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settling]);
+  const animated = (live || settling) && !reduced;
   const yaw = useRef(START_YAW);
+  const clock = useRef(0);
 
   // Motion values: everything that transitions between modes.
   const speed = useMotionValue(SPEED.idle);
@@ -387,9 +422,9 @@ export function ParticleSphere({
     mode === "playing" && getAmplitude ? getAmplitude() : 0,
   );
 
-  const readLook = useEffectEvent(() => ({ theme, voiceId, background }));
+  const readLook = useEffectEvent(() => ({ theme, voiceId, panel }));
   // A live sphere picks up a new theme or voice on its next frame; a still one only draws when it starts.
-  const restartKey = animated ? "live" : `${theme} ${voiceId} ${background}`;
+  const restartKey = animated ? "live" : `${theme} ${voiceId} ${panel}`;
 
   useEffect(
     () =>
@@ -400,6 +435,7 @@ export function ParticleSphere({
         band,
         ghost,
         yaw,
+        clock,
         readAmplitude: () => readAmplitude(),
       }),
     [restartKey, animated, speed, band, ghost],

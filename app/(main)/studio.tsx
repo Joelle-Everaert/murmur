@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { EffectsSummary } from "@/components/effects-summary";
 import { EffectsCard } from "@/components/effects-card";
 import { ExampleChips } from "@/components/example-chips";
@@ -14,6 +15,7 @@ import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { VoicePicker } from "@/components/voice-picker";
 import { Waveform } from "@/components/waveform";
 import type { AudioEffects } from "@/lib/effects";
+import { EASE_OUT, useEntrance } from "@/lib/use-entrance";
 import { usePlayer } from "@/lib/use-player";
 import { useGenerateSpeech } from "@/lib/use-generate-speech";
 import { cn, formatSeconds } from "@/lib/utils";
@@ -52,6 +54,21 @@ export function Studio() {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const player = usePlayer();
   const theme = useTheme();
+  // The new take's waveform sweeps in from the start of the line. Cleared once done: Motion replays an element's entrance
+  // when Cache Components shows the page again. The insets stay slightly negative so the focus ring isn't clipped.
+  const [sweepUrl, setSweepUrl] = useState<string | null>(null);
+  const sweep = useEntrance(
+    { clipPath: "inset(-10% 100% -10% -1%)" },
+    { clipPath: "inset(-10% -1% -10% -1%)" },
+    { duration: 0.6, ease: EASE_OUT },
+  );
+  // Cancel opens up beside Generate instead of squeezing it in one frame.
+  // Clipped only while it moves, so the button's focus ring isn't cut once it has opened.
+  const cancelEntrance = useEntrance(
+    { width: 0, opacity: 0, overflow: "hidden" },
+    { width: "auto", opacity: 1, transitionEnd: { overflow: "visible" } },
+    { duration: 0.25, ease: EASE_OUT },
+  );
 
   const tooLong = text.length > LIMIT;
   // The stage belongs to the speech its player plays, so it keeps that speech's voice until a new generation starts.
@@ -83,7 +100,10 @@ export function Studio() {
     if (!voice || generating) return;
     player.pause();
     const generated = await generate(text, voice, effects);
-    if (generated) player.load(generated.url);
+    if (generated) {
+      player.load(generated.url);
+      setSweepUrl(generated.url);
+    }
   }
 
   return (
@@ -201,7 +221,7 @@ export function Studio() {
         <EffectsCard value={effects} onChange={setEffects} disabled={generating} />
 
         {/* Mobile: pinned to the bottom of the screen while the column scrolls under it. */}
-        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex gap-2.5 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
+        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-8">
           {/* aria-disabled rather than disabled while generating: a disabled button drops its focus to <body>. */}
           <Button
             ref={generateRef}
@@ -223,20 +243,25 @@ export function Studio() {
               "Generate speech"
             )}
           </Button>
-          {generating && (
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => {
-                cancel();
-                // Cancel unmounts, which would leave the focus on <body>.
-                generateRef.current?.focus();
-              }}
-              className="h-13 px-6 text-base"
-            >
-              Cancel
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {generating && (
+              <motion.div key="cancel" {...cancelEntrance} className="shrink-0">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  onClick={() => {
+                    cancel();
+                    // Cancel unmounts, which would leave the focus on <body>.
+                    generateRef.current?.focus();
+                  }}
+                  // The gap as a margin inside the clip, so it opens and closes with the width.
+                  className="ml-2.5 h-13 px-6 text-base"
+                >
+                  Cancel
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </section>
 
@@ -245,7 +270,7 @@ export function Studio() {
           <StageError error={error} onRetry={generateSpeech} />
         ) : (
           <>
-            <div className="flex items-center justify-between gap-3 px-6 pt-5">
+            <div className="flex items-center justify-between gap-3 px-6 pt-5 max-lg:items-start">
               <div className="min-w-0">
                 <div className="truncate text-sm text-ink-2">
                   {stageVoice?.name ?? (voicesLoading && <Skeleton className="h-3.5 w-24 rounded-full" />)}
@@ -297,16 +322,22 @@ export function Studio() {
               </div>
               <span>{formatSeconds(generating ? 0 : player.time)}</span>
               {stage ? (
-                <Waveform
-                  peaks={stage.peaks}
-                  time={player.time}
-                  duration={stage.durationMs}
-                  playing={player.playing}
-                  getTime={player.getTime}
-                  onSeek={player.seek}
-                  label="Position"
-                  className="flex-1"
-                />
+                <motion.div
+                  {...sweep}
+                  initial={stage.url === sweepUrl ? sweep.initial : false}
+                  onAnimationComplete={() => setSweepUrl(null)}
+                  className="min-w-0 flex-1"
+                >
+                  <Waveform
+                    peaks={stage.peaks}
+                    time={player.time}
+                    duration={stage.durationMs}
+                    playing={player.playing}
+                    getTime={player.getTime}
+                    onSeek={player.seek}
+                    label="Position"
+                  />
+                </motion.div>
               ) : (
                 <div className="relative h-0.5 flex-1 overflow-hidden bg-line">
                   {generating && (
