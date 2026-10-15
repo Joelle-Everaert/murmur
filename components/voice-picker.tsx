@@ -1,6 +1,7 @@
 // No "use client": it takes a function prop, so it is always rendered from a client component.
 import { useState } from "react";
 import { CheckIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { motion } from "motion/react";
 import { FilterSelect, type FilterOption } from "@/components/filter-select";
 import { Loading, Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
@@ -14,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { EASE_OUT, useEntrance } from "@/lib/use-entrance";
 import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
@@ -65,10 +67,17 @@ function PickerBody({ current, onChoose }: PickerProps) {
   const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
   const player = usePlayer();
   const theme = useTheme();
+  const cardEntrance = useEntrance({ opacity: 0, y: 8 }, { opacity: 1, y: 0 }, { duration: 0.28, ease: EASE_OUT });
+  // Below sm the sliding bottom sheet is the entrance: a stagger after it reads as content loading late. The picker only
+  // mounts once the dialog opens, so this never runs on the server.
+  const sheet = matchMedia("(width < 40rem)").matches;
+  const checkEntrance = useEntrance(
+    { opacity: 0, scale: 0.8 },
+    { opacity: 1, scale: 1 },
+    { scale: { type: "spring", stiffness: 400, damping: 30 }, opacity: { duration: 0.12 } },
+  );
   const previewId = player.playing ? previewVoiceId : null;
   const remaining = player.duration - player.time;
-  // The live tile fades its trails into the tile colour. Previews only start from a user action, so this never runs on the server.
-  const paper = previewId ? getComputedStyle(document.documentElement).getPropertyValue("--paper") : undefined;
 
   function togglePreview(voice: Voice) {
     if (!voice.preview_url) return;
@@ -138,14 +147,19 @@ function PickerBody({ current, onChoose }: PickerProps) {
         aria-label="Voices"
         className="-m-1 grid content-start gap-3 overflow-y-auto p-1 max-sm:grid-cols-[repeat(2,minmax(0,1fr))] max-sm:gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
       >
-        {shown.map((voice) => {
+        {shown.map((voice, index) => {
           const isSelected = voice.voice_id === selected?.voice_id;
           const isPreviewing = voice.voice_id === previewId;
           return (
-            <label
+            <motion.label
               key={voice.voice_id}
+              {...cardEntrance}
+              initial={sheet ? false : cardEntrance.initial}
+              // Capped, so a long list doesn't keep the first rows waiting for cards that are off screen anyway.
+              transition={{ ...cardEntrance.transition, delay: Math.min(index, 11) * 0.03 }}
               className={cn(
-                "relative cursor-pointer rounded-lg border bg-surface p-3 transition hover:-translate-y-0.5 hover:shadow-soft has-focus-visible:ring-2 has-focus-visible:ring-ink max-sm:p-1.5",
+                // Not a plain `transition`: it would also ease the opacity and transform Motion sets each frame.
+                "relative cursor-pointer rounded-lg border bg-surface p-3 transition-[translate,box-shadow,border-color] hover:-translate-y-0.5 hover:shadow-soft has-focus-visible:ring-2 has-focus-visible:ring-ink motion-reduce:hover:translate-y-0 max-sm:p-1.5",
                 isSelected && "border-ink",
               )}
             >
@@ -164,12 +178,15 @@ function PickerBody({ current, onChoose }: PickerProps) {
                   live={isPreviewing}
                   mode={isPreviewing ? "playing" : "idle"}
                   getAmplitude={player.getAmplitude}
-                  background={paper}
+                  panel="paper"
                 />
                 {isSelected && (
-                  <span className="absolute top-2.5 right-2.5 grid size-6 place-items-center rounded-full bg-cobalt text-paper">
+                  <motion.span
+                    {...checkEntrance}
+                    className="absolute top-2.5 right-2.5 grid size-6 place-items-center rounded-full bg-cobalt text-paper"
+                  >
                     <CheckIcon className="size-3.5" strokeWidth={3} />
-                  </span>
+                  </motion.span>
                 )}
               </div>
               <div className="mt-3 flex items-center gap-3 px-1 max-sm:mt-2 max-sm:px-1.5 max-sm:pb-1">
@@ -210,7 +227,7 @@ function PickerBody({ current, onChoose }: PickerProps) {
                   </Button>
                 )}
               </div>
-            </label>
+            </motion.label>
           );
         })}
         {/* A retry refetches while the query is still in error, so isFetching decides between the two. */}
@@ -257,7 +274,7 @@ export function VoicePicker(props: PickerProps) {
         event.preventDefault();
         (event.currentTarget as HTMLElement).focus();
       }}
-      className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-5 max-sm:top-auto max-sm:gap-3 max-sm:bottom-0 max-sm:left-0 max-sm:h-[92dvh] max-sm:max-h-none max-sm:max-w-none max-sm:translate-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:duration-300 max-sm:data-open:zoom-in-100 max-sm:data-open:slide-in-from-bottom max-sm:data-closed:zoom-out-100 max-sm:data-closed:slide-out-to-bottom sm:max-w-[1040px]"
+      className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-5 max-sm:top-auto max-sm:gap-3 max-sm:bottom-0 max-sm:left-0 max-sm:h-[92dvh] max-sm:max-h-none max-sm:max-w-none max-sm:translate-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:duration-300 max-sm:data-open:zoom-in-100 max-sm:data-open:slide-in-from-bottom max-sm:data-closed:zoom-out-100 max-sm:data-closed:slide-out-to-bottom max-sm:motion-reduce:duration-[120ms] max-sm:motion-reduce:data-open:slide-in-from-bottom-0 max-sm:motion-reduce:data-closed:slide-out-to-bottom-0 sm:max-w-[1040px]"
     >
       <PickerBody {...props} />
     </DialogContent>

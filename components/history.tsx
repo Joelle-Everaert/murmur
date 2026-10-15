@@ -2,6 +2,7 @@
 
 import { startTransition, useEffect, useRef, useState, ViewTransition } from "react";
 import { ChevronDownIcon, ClockIcon, DownloadIcon, LayoutGridIcon, ListIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { motion } from "motion/react";
 import { EffectsSummary } from "@/components/effects-summary";
 import { EmptyHistory } from "@/components/empty-history";
 import { FilterSelect } from "@/components/filter-select";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Waveform } from "@/components/waveform";
 import { effectNames } from "@/lib/effects";
 import { useHistory } from "@/lib/history";
+import { useEntrance } from "@/lib/use-entrance";
 import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
@@ -111,6 +113,12 @@ export function History() {
   const player = usePlayer();
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
   const theme = useTheme();
+  // Dealt like cards: each new take drops in tilted and slightly lifted, then lands flat.
+  const entrance = useEntrance(
+    { opacity: 0, y: -20, rotate: -2, scale: 1.04 },
+    { opacity: 1, y: 0, rotate: 0, scale: 1 },
+    { type: "spring", stiffness: 300, damping: 26 },
+  );
 
   // Runs when Cache Components hides the page, which it keeps alive between visits.
   useEffect(() => () => setSince(Date.now()), []);
@@ -244,9 +252,14 @@ export function History() {
               return (
                 // Only the layout switch animates; navigation and filtering swap the cards instantly.
                 <ViewTransition key={item.url} default="none" update="history-take">
-                  <li
+                  <motion.li
+                    {...entrance}
+                    initial={item.createdAt > since ? entrance.initial : false}
+                    // One after the other, capped so a long first visit doesn't keep the last cards waiting.
+                    transition={{ ...entrance.transition, delay: Math.min(shown.indexOf(item), 11) * 0.06 }}
                     className={cn(
-                      "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition duration-200",
+                      // Not a plain `transition`: it would also ease the opacity and transform Motion sets each frame.
+                      "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition-[border-color,box-shadow] duration-200",
                       list &&
                         "md:grid md:grid-cols-[170px_minmax(0,1fr)_auto] md:items-center md:has-[[aria-expanded=true]]:items-start md:gap-6 md:py-4 xl:grid-cols-[220px_minmax(0,1fr)_auto] xl:gap-8",
                       isPlaying && "border-cobalt",
@@ -261,6 +274,7 @@ export function History() {
                           theme={theme}
                           live={isPlaying}
                           mode={isPlaying ? "playing" : "idle"}
+                          panel="paper"
                           getAmplitude={player.getAmplitude}
                         />
                       </span>
@@ -319,7 +333,7 @@ export function History() {
                         </a>
                       </Button>
                     </div>
-                  </li>
+                  </motion.li>
                 </ViewTransition>
               );
             })}
