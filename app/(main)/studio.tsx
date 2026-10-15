@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from "lucide-react";
 import { EffectsSummary } from "@/components/effects-summary";
 import { EffectsCard } from "@/components/effects-card";
+import { ExampleChips } from "@/components/example-chips";
 import { Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { StageError } from "@/components/stage-error";
@@ -119,8 +120,8 @@ export function Studio() {
               <div
                 role="group"
                 aria-label="Insert an audio tag"
-                // On phones the last tag runs under the count; the fade shows the row scrolls instead of looking cut.
-                className="-ml-2.5 flex min-w-0 overflow-x-auto [scrollbar-width:none] max-sm:mask-r-from-[calc(100%-24px)]"
+                // The last tag runs under the count; the fade shows the row scrolls instead of looking cut.
+                className="-ml-2.5 flex min-w-0 overflow-x-auto [scrollbar-width:none] mask-r-from-[calc(100%-24px)]"
               >
                 {TAGS.map((tag) => (
                   <Button
@@ -144,21 +145,7 @@ export function Studio() {
           </div>
         </div>
 
-        {/* Mobile: one scrolling row, running to the screen edge so the last chip is cut. */}
-        <div className="-mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-7 sm:px-7 lg:mx-0 lg:flex-wrap lg:px-0">
-          {Object.entries(EXAMPLES).map(([label, example]) => (
-            <Button
-              key={label}
-              variant="outline"
-              size="sm"
-              disabled={generating}
-              onClick={() => setText(example)}
-              className="px-2.5 text-xs font-normal"
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+        <ExampleChips examples={EXAMPLES} disabled={generating} onPick={setText} />
 
         <Dialog
           open={pickerOpen}
