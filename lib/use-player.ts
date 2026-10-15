@@ -73,6 +73,11 @@ export function usePlayer() {
     audioRef.current?.pause();
   }
 
+  function seek(seconds: number) {
+    const audio = audioRef.current;
+    if (audio) audio.currentTime = Math.max(0, audio.currentTime + seconds);
+  }
+
   function setRate(next: number) {
     setRateState(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
@@ -88,5 +93,5 @@ export function usePlayer() {
     return Math.min(1, Math.sqrt(sum / samples.length) * GAIN);
   }
 
-  return { playing, time, duration, rate, load, play, pause, setRate, getAmplitude };
+  return { playing, time, duration, rate, load, play, pause, seek, setRate, getAmplitude };
 }

@@ -19,9 +19,11 @@ export function Nav() {
           key={href}
           href={href}
           aria-current={href === pathname ? "page" : undefined}
+          data-label={label}
           className={cn(
-            "flex items-center rounded-full px-3.5 py-1.5 text-sm text-ink-2 outline-none hover:text-ink focus-visible:ring-1 focus-visible:ring-ink pointer-coarse:min-h-11",
-            href === pathname && "bg-line text-ink",
+            // The invisible medium-weight copy reserves the active width, so switching pages doesn't nudge the other link.
+            "flex flex-col justify-center rounded-full px-4 py-2 text-[15px] text-ink-2 outline-none before:invisible before:h-0 before:overflow-hidden before:font-medium before:content-[attr(data-label)] hover:text-ink focus-visible:ring-1 focus-visible:ring-ink pointer-coarse:min-h-11",
+            href === pathname && "font-medium text-ink",
           )}
         >
           {label}

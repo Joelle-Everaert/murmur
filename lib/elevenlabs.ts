@@ -120,7 +120,7 @@ function speechInit({ text, audio_effects }: SpeechRequest): RequestInit {
 }
 
 // Long enough to watch the generating state.
-const MOCK_DELAY_MS = 6000;
+const MOCK_DELAY_MS = 3000;
 
 // The voice's preview stands in for the speech: real audio for the player and the sphere, without spending characters.
 async function mockSpeech(voice_id: string) {

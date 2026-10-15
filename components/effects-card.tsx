@@ -75,9 +75,18 @@ export function EffectsCard({ value, onChange, disabled }: EffectsCardProps) {
         </div>
 
         <details className="group mt-3 border-t pt-3">
-          <summary className="flex cursor-pointer list-none items-center justify-between rounded-sm text-xs text-ink-2 outline-none hover:text-ink focus-visible:ring-1 focus-visible:ring-ink max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
-            Customize
-            <ChevronDownIcon className="size-4 transition-transform group-open:rotate-180" />
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-xs text-ink-2 outline-none hover:text-ink focus-visible:ring-1 focus-visible:ring-ink max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
+            <span className={cn("shrink-0", !scene && "font-medium text-ink")}>Customize</span>
+            {/* A mix matching no scene leaves every scene unchecked, so the selection shows here, even folded. */}
+            {!scene && (
+              <>
+                <span className="ml-auto truncate font-mono text-ink-2">{effectNames(value).join(" + ").toLowerCase()}</span>
+                <span className="grid size-[18px] shrink-0 place-items-center rounded-full bg-cobalt text-paper">
+                  <CheckIcon className="size-3" strokeWidth={3} />
+                </span>
+              </>
+            )}
+            <ChevronDownIcon className={cn("size-4 shrink-0 transition-transform group-open:rotate-180", scene && "ml-auto")} />
           </summary>
           <div className="mt-3 grid grid-cols-[92px_minmax(0,1fr)] items-center gap-3">
             {EFFECTS.map(({ kind, label, options }) => (

@@ -2,7 +2,7 @@ const COUNT = 36;
 const TILT = 0.5; // radians around the x axis, so the pole doesn't face the viewer
 
 // Fibonacci sphere, orthographic projection. z = 1 is closest to the viewer.
-const DOTS = Array.from({ length: COUNT }, (_, i) => {
+export const DOTS = Array.from({ length: COUNT }, (_, i) => {
   const y = 1 - (2 * (i + 0.5)) / COUNT;
   const ring = Math.sqrt(1 - y * y);
   const angle = i * Math.PI * (3 - Math.sqrt(5));

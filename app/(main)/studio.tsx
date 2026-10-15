@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from "lucide-react";
+import { EffectsSummary } from "@/components/effects-summary";
 import { EffectsCard } from "@/components/effects-card";
 import { Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
@@ -51,6 +52,7 @@ export function Studio() {
   const tooLong = text.length > LIMIT;
   // The stage belongs to the speech its player plays, so it keeps that speech's voice until a new generation starts.
   const stageVoice = speech && !generating ? speech.voice : voice;
+  const stageEffects = speech && !generating ? speech.effects : effects;
   const voicesLoading = !stageVoice && voices.isPending;
   const status = voicesLoading
     ? "loading"
@@ -251,9 +253,12 @@ export function Studio() {
         ) : (
           <>
             <div className="flex items-center justify-between gap-3 px-6 pt-5">
-              <span className="min-w-0 truncate text-sm text-ink-2">
-                {stageVoice?.name ?? (voicesLoading && <Skeleton className="h-3.5 w-24 rounded-full" />)}
-              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm text-ink-2">
+                  {stageVoice?.name ?? (voicesLoading && <Skeleton className="h-3.5 w-24 rounded-full" />)}
+                </div>
+                {stageVoice && <EffectsSummary effects={stageEffects} fallback="No effects" className="mt-0.5" />}
+              </div>
               <Status status={status} time={player.time} duration={player.duration} />
             </div>
 
@@ -268,15 +273,35 @@ export function Studio() {
             </div>
 
             <div className="flex items-center gap-4 border-t px-6 py-4 font-mono text-xs text-ink-2">
-              <Button
-                variant="outline"
-                size="icon-lg"
-                disabled={!speech || generating}
-                onClick={() => (player.playing ? player.pause() : speech && player.play(speech.url))}
-                aria-label={player.playing ? "Pause" : "Play"}
-              >
-                {player.playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={!speech || generating}
+                  onClick={() => player.seek(-5)}
+                  aria-label="Back 5 seconds"
+                >
+                  <RotateCcwIcon />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon-lg"
+                  disabled={!speech || generating}
+                  onClick={() => (player.playing ? player.pause() : speech && player.play(speech.url))}
+                  aria-label={player.playing ? "Pause" : "Play"}
+                >
+                  {player.playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={!speech || generating}
+                  onClick={() => player.seek(10)}
+                  aria-label="Forward 10 seconds"
+                >
+                  <RotateCwIcon />
+                </Button>
+              </div>
               <span>{formatSeconds(generating ? 0 : player.time)}</span>
               <div className="relative h-0.5 flex-1 overflow-hidden bg-line">
                 {generating ? (
