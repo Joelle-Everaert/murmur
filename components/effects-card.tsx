@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { FilterSelect } from "@/components/filter-select";
-import { EFFECTS, SCENES, effectNames, sameEffects, type AudioEffects } from "@/lib/effects";
+import { EFFECTS, SCENES, effectNames, effectsLabel, sameEffects, type AudioEffects } from "@/lib/effects";
 import { cn } from "@/lib/utils";
 
 type EffectsCardProps = {
@@ -80,7 +80,7 @@ export function EffectsCard({ value, onChange, disabled }: EffectsCardProps) {
             {/* A mix matching no scene leaves every scene unchecked, so the selection shows here, even folded. */}
             {!scene && (
               <>
-                <span className="ml-auto truncate font-mono text-ink-2">{effectNames(value).join(" + ").toLowerCase()}</span>
+                <span className="ml-auto truncate font-mono text-ink-2">{effectsLabel(value)}</span>
                 <span className="grid size-[18px] shrink-0 place-items-center rounded-full bg-cobalt text-paper">
                   <CheckIcon className="size-3" strokeWidth={3} />
                 </span>

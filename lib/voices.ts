@@ -13,6 +13,10 @@ export function shortName(voice: Voice) {
   return voice.name.split(" - ")[0];
 }
 
+export function downloadName(voice: Voice) {
+  return `murmur-${shortName(voice).toLowerCase()}.mp3`;
+}
+
 // Max characters per generation, checked by the editor and by /api/tts.
 export const LIMIT = 500;
 

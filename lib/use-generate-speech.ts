@@ -1,10 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { ApiError } from "@/components/stage-error";
 import type { AudioEffects } from "@/lib/effects";
-import { addToHistory, measurePeaks, type HistoryItem } from "@/lib/history";
+import { addToHistory, measurePeaks, useHistory, type HistoryItem } from "@/lib/history";
 import type { Voice } from "@/lib/voices";
 
 type SpeechRequest = { text: string; voice: Voice; effects: AudioEffects; signal: AbortSignal };
@@ -26,36 +26,41 @@ async function requestSpeech({ text, voice, effects, signal }: SpeechRequest): P
     throw new SpeechError(code === "network" ? "network" : "unknown");
   }
   const blob = await response.blob();
-  // An offline context decodes without the user gesture a live AudioContext needs in Safari.
-  const audio = await new OfflineAudioContext(1, 1, 44_100)
-    .decodeAudioData(await blob.arrayBuffer())
-    .catch(() => {
-      throw new SpeechError("unknown");
-    });
-  // The signal stops the fetch but not the decode, so a cancel landing during it would still save the take.
+
+  // Decoded only to measure the duration and the waveform. An offline context needs no user gesture, unlike a live
+  // AudioContext in Safari. If decoding fails, the take is kept with a flat waveform: its characters are already paid for.
+  const decoder = new OfflineAudioContext(1, 1, 44_100);
+  const audio = await decoder.decodeAudioData(await blob.arrayBuffer()).catch(() => null);
+
+  // Cancelling aborts the fetch, not the decode, so a cancel that lands during the decode is checked here.
   signal.throwIfAborted();
+
+  // TODO: the URL keeps the mp3 in memory until it is revoked. Fine while takes only last the session; revoke it if
+  // the history ever gets a delete.
+  const url = URL.createObjectURL(blob);
   return {
     text,
     voice,
     effects,
     createdAt: Date.now(),
-    durationMs: audio.duration * 1000,
-    // TODO: object URLs are never revoked; fine for a session's takes, revoke them if the history gets a delete.
-    url: URL.createObjectURL(blob),
-    peaks: measurePeaks(audio.getChannelData(0)),
+    durationMs: (audio?.duration ?? (await mediaDuration(url))) * 1000,
+    url,
+    peaks: measurePeaks(audio?.getChannelData(0) ?? new Float32Array()),
   };
 }
 
-export function useGenerateSpeech() {
-  // Kept apart from the mutation's data, which a failed generation would clear: the last speech stays playable.
-  const [speech, setSpeech] = useState<HistoryItem | null>(null);
-  const mutation = useMutation({
-    mutationFn: requestSpeech,
-    onSuccess: (generated) => {
-      setSpeech(generated);
-      addToHistory(generated);
-    },
+function mediaDuration(url: string) {
+  return new Promise<number>((resolve) => {
+    const media = new Audio(url);
+    media.onloadedmetadata = () => resolve(media.duration);
+    media.onerror = () => resolve(0);
   });
+}
+
+export function useGenerateSpeech() {
+  // The newest take, read from the history rather than the mutation's data, which a failed generation would clear.
+  const speech = useHistory()[0] ?? null;
+  const mutation = useMutation({ mutationFn: requestSpeech, onSuccess: addToHistory });
   const controllerRef = useRef<AbortController>(null);
   // A fetch that never reached the server rejects with a plain TypeError, not a SpeechError.
   const error: ApiError | null = mutation.error && {

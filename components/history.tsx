@@ -12,7 +12,7 @@ import { BARS, useHistory } from "@/lib/history";
 import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
-import { shortName } from "@/lib/voices";
+import { downloadName, shortName } from "@/lib/voices";
 
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -62,8 +62,11 @@ function ClampedTake({ text, list }: { text: string; list: boolean }) {
   useEffect(() => {
     const element = ref.current;
     if (!element || expanded) return;
-    const observer = new ResizeObserver(() => setOverflows(element.scrollHeight > element.clientHeight + 1));
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
+    // Sora landing after mount can rewrap the text without resizing the clamped box, which the observer would miss.
+    document.fonts.ready.then(measure);
     return () => observer.disconnect();
   }, [expanded]);
 
@@ -228,22 +231,19 @@ export function History() {
             {rows.map((item) => {
               const isPlaying = player.playing && item.url === currentUrl;
               const duration = formatSeconds(item.durationMs);
-              const progress = isPlaying && player.duration ? player.time / player.duration : 0;
+              // Kept while paused, like the studio player; a take that played to its end goes back to grey.
+              const progress =
+                item.url === currentUrl && player.time < player.duration ? player.time / player.duration : 0;
               const time = Date.now() - item.createdAt < 60_000 ? "Just now" : TIME.format(item.createdAt);
               const hasEffects = effectNames(item.effects).length > 0;
               return (
                 // Only the layout switch animates; navigation and filtering swap the cards instantly.
-                // The play button is the keyboard path; the whole card is a larger pointer target.
                 <ViewTransition key={item.url} default="none" update="history-take">
                   <li
-                    onClick={(event) => {
-                      if (!(event.target as HTMLElement).closest("a, button")) toggle(item.url);
-                    }}
                     className={cn(
-                      "group flex cursor-pointer flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition duration-200",
-                      list
-                        ? "max-md:hover:-translate-y-0.5 max-md:hover:shadow-soft md:grid md:grid-cols-[170px_minmax(0,1fr)_auto] md:items-center md:has-[[aria-expanded=true]]:items-start md:gap-6 md:py-4 md:hover:shadow-around xl:grid-cols-[220px_minmax(0,1fr)_auto] xl:gap-8"
-                        : "hover:-translate-y-0.5 hover:shadow-soft",
+                      "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition duration-200",
+                      list &&
+                        "md:grid md:grid-cols-[170px_minmax(0,1fr)_auto] md:items-center md:has-[[aria-expanded=true]]:items-start md:gap-6 md:py-4 xl:grid-cols-[220px_minmax(0,1fr)_auto] xl:gap-8",
                       isPlaying && "border-cobalt",
                       isPlaying && (list ? "md:shadow-around" : "shadow-soft"),
                       item.createdAt > since && "animate-enter-tint motion-reduce:animate-none",
@@ -263,7 +263,7 @@ export function History() {
                         <p className="truncate text-sm font-medium">{shortName(item.voice)}</p>
                         <p className="truncate text-xs text-ink-2">{item.voice.labels.join(" · ")}</p>
                       </div>
-                      <span className={cn("ml-auto self-start font-mono text-xs whitespace-nowrap text-ink-3", list && "md:hidden")}>
+                      <span className={cn("ml-auto self-start font-mono text-xs whitespace-nowrap text-ink-2", list && "md:hidden")}>
                         {time}
                       </span>
                     </div>
@@ -272,7 +272,7 @@ export function History() {
                       <ClampedTake text={item.text} list={list} />
                       {/* The list moves the time from the card's corner into this line. */}
                       {(list || hasEffects) && (
-                        <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-ink-3">
+                        <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-ink-2">
                           {list && <span className="font-mono max-md:hidden">{time}</span>}
                           {list && hasEffects && <span className="size-[3px] shrink-0 rounded-full bg-current max-md:hidden" />}
                           <EffectsSummary effects={item.effects} />
@@ -297,8 +297,8 @@ export function History() {
                             key={i}
                             style={{ height: `${peak * 100}%` }}
                             className={cn(
-                              "flex-1 rounded-full bg-line-2 transition-colors group-hover:bg-ink-3",
-                              i / BARS < progress && "bg-cobalt group-hover:bg-cobalt",
+                              "flex-1 rounded-full bg-line-2 transition-colors",
+                              i / BARS < progress && "bg-cobalt",
                             )}
                           />
                         ))}
@@ -309,7 +309,7 @@ export function History() {
                       <Button asChild variant="outline" size="icon">
                         <a
                           href={item.url}
-                          download={`murmur-${item.voice.name.split(" ")[0].toLowerCase()}.mp3`}
+                          download={downloadName(item.voice)}
                           aria-label={`Download ${shortName(item.voice)}, ${duration}`}
                         >
                           <DownloadIcon />
