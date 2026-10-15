@@ -7,8 +7,9 @@ import { EmptyHistory } from "@/components/empty-history";
 import { FilterSelect } from "@/components/filter-select";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { Button } from "@/components/ui/button";
+import { Waveform } from "@/components/waveform";
 import { effectNames } from "@/lib/effects";
-import { BARS, useHistory } from "@/lib/history";
+import { useHistory } from "@/lib/history";
 import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
@@ -136,6 +137,12 @@ export function History() {
     player.play(url);
   }
 
+  // Seeking into another take starts it from there.
+  function seek(url: string, ms: number) {
+    if (url !== currentUrl) toggle(url);
+    player.seek(ms);
+  }
+
   if (items.length === 0) {
     return (
       <main className="page-container flex flex-1 flex-col px-4 py-7 sm:px-7">
@@ -231,9 +238,7 @@ export function History() {
             {rows.map((item) => {
               const isPlaying = player.playing && item.url === currentUrl;
               const duration = formatSeconds(item.durationMs);
-              // Kept while paused, like the studio player; a take that played to its end goes back to grey.
-              const progress =
-                item.url === currentUrl && player.time < player.duration ? player.time / player.duration : 0;
+              const played = item.url === currentUrl ? player.time : 0;
               const time = Date.now() - item.createdAt < 60_000 ? "Just now" : TIME.format(item.createdAt);
               const hasEffects = effectNames(item.effects).length > 0;
               return (
@@ -291,18 +296,16 @@ export function History() {
                         {isPlaying ? <PauseIcon className="size-3 fill-current" /> : <PlayIcon className="size-3 fill-current" />}
                       </Button>
 
-                      <div aria-hidden className={cn("flex h-7 flex-1 items-center gap-0.5", list && "md:w-28 md:flex-none xl:w-[168px]")}>
-                        {item.peaks.map((peak, i) => (
-                          <span
-                            key={i}
-                            style={{ height: `${peak * 100}%` }}
-                            className={cn(
-                              "flex-1 rounded-full bg-line-2 transition-colors",
-                              i / BARS < progress && "bg-cobalt",
-                            )}
-                          />
-                        ))}
-                      </div>
+                      <Waveform
+                        peaks={item.peaks}
+                        time={played}
+                        duration={item.durationMs}
+                        playing={isPlaying}
+                        getTime={player.getTime}
+                        onSeek={(ms) => seek(item.url, ms)}
+                        label={`Position in ${shortName(item.voice)}`}
+                        className={cn("flex-1", list && "md:w-28 md:flex-none xl:w-[168px]")}
+                      />
 
                       <span className={cn("w-9 text-right font-mono text-sm text-ink-2", isPlaying && "text-cobalt")}>{duration}</span>
 

@@ -12,6 +12,7 @@ import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { VoicePicker } from "@/components/voice-picker";
+import { Waveform } from "@/components/waveform";
 import type { AudioEffects } from "@/lib/effects";
 import { usePlayer } from "@/lib/use-player";
 import { useGenerateSpeech } from "@/lib/use-generate-speech";
@@ -270,7 +271,7 @@ export function Studio() {
                   variant="ghost"
                   size="icon"
                   disabled={!stage}
-                  onClick={() => player.seek(-5)}
+                  onClick={() => player.seek(player.time - 5000)}
                   aria-label="Back 5 seconds"
                 >
                   <RotateCcwIcon />
@@ -288,23 +289,31 @@ export function Studio() {
                   variant="ghost"
                   size="icon"
                   disabled={!stage}
-                  onClick={() => player.seek(5)}
+                  onClick={() => player.seek(player.time + 5000)}
                   aria-label="Forward 5 seconds"
                 >
                   <RotateCwIcon />
                 </Button>
               </div>
               <span>{formatSeconds(generating ? 0 : player.time)}</span>
-              <div className="relative h-0.5 flex-1 overflow-hidden bg-line">
-                {generating ? (
-                  <div className="absolute inset-y-0 w-1/4 animate-indeterminate bg-ink-3 motion-reduce:animate-none motion-reduce:translate-x-[150%]" />
-                ) : (
-                  <div
-                    className="h-full bg-cobalt transition-[width] duration-300 ease-linear"
-                    style={{ width: `${player.duration ? (player.time / player.duration) * 100 : 0}%` }}
-                  />
-                )}
-              </div>
+              {stage ? (
+                <Waveform
+                  peaks={stage.peaks}
+                  time={player.time}
+                  duration={stage.durationMs}
+                  playing={player.playing}
+                  getTime={player.getTime}
+                  onSeek={player.seek}
+                  label="Position"
+                  className="flex-1"
+                />
+              ) : (
+                <div className="relative h-0.5 flex-1 overflow-hidden bg-line">
+                  {generating && (
+                    <div className="absolute inset-y-0 w-1/4 animate-indeterminate bg-ink-3 motion-reduce:animate-none motion-reduce:translate-x-[150%]" />
+                  )}
+                </div>
+              )}
               <span>{generating ? "…" : speech && player.duration ? formatSeconds(player.duration) : "-:--"}</span>
               <Button
                 variant="outline"
