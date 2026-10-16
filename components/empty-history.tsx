@@ -12,7 +12,7 @@ export function EmptyHistory() {
         </Button>
       }
     >
-      Everything you generate this session lands here, ready to replay or download.
+      Everything you generate lands here, ready to replay or download.
     </StateMessage>
   );
 }

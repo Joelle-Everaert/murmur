@@ -37,8 +37,6 @@ async function requestSpeech({ text, voice, effects, signal }: SpeechRequest): P
   // Cancelling aborts the fetch, not the decode, so a cancel that lands during the decode is checked here.
   signal.throwIfAborted();
 
-  // TODO: the URL keeps the mp3 in memory until it is revoked. Fine while takes only last the session; revoke it if
-  // the history ever gets a delete.
   const url = URL.createObjectURL(blob);
   return {
     text,
@@ -46,6 +44,7 @@ async function requestSpeech({ text, voice, effects, signal }: SpeechRequest): P
     effects,
     createdAt: Date.now(),
     durationMs: (audio?.duration ?? (await mediaDuration(url))) * 1000,
+    audio: blob,
     url,
     peaks: measurePeaks(audio?.getChannelData(0) ?? new Float32Array()),
     words,
@@ -62,7 +61,7 @@ function mediaDuration(url: string) {
 
 export function useGenerateSpeech() {
   // The newest take, read from the history rather than the mutation's data, which a failed generation would clear.
-  const speech = useHistory()[0] ?? null;
+  const speech = useHistory()?.[0] ?? null;
   const mutation = useMutation({ mutationFn: requestSpeech, onSuccess: addToHistory });
   const controllerRef = useRef<AbortController>(null);
   // A fetch that never reached the server rejects with a plain TypeError, not a SpeechError.

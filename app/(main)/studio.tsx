@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { EffectsSummary } from "@/components/effects-summary";
@@ -78,6 +78,13 @@ export function Studio() {
   const stageEffects = stage?.effects ?? effects;
   const spokenWords = player.playing && stage?.words.length ? stage.words : null;
   const voicesLoading = !stageVoice && voices.isPending;
+  // Loaded for its duration before the first play, whether it was just generated, restored after a reload, or the next
+  // one after a delete from History.
+  const stageUrl = stage?.url;
+  const load = useEffectEvent((url: string) => player.load(url));
+  useEffect(() => {
+    if (stageUrl) load(stageUrl);
+  }, [stageUrl]);
   const status = voicesLoading
     ? "loading"
     : generating
@@ -102,10 +109,7 @@ export function Studio() {
     if (!voice || generating) return;
     player.pause();
     const generated = await generate(text, voice, effects);
-    if (generated) {
-      player.load(generated.url);
-      setSweepUrl(generated.url);
-    }
+    if (generated) setSweepUrl(generated.url);
   }
 
   return (

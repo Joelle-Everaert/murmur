@@ -2,16 +2,36 @@
 
 import { startTransition, useEffect, useRef, useState, ViewTransition } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDownIcon, ClockIcon, DownloadIcon, LayoutGridIcon, ListIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  DownloadIcon,
+  HardDriveIcon,
+  LayoutGridIcon,
+  ListIcon,
+  PauseIcon,
+  PlayIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { animate, useReducedMotion } from "motion/react";
 import { EffectsSummary } from "@/components/effects-summary";
 import { EmptyHistory } from "@/components/empty-history";
 import { FilterSelect } from "@/components/filter-select";
 import { ParticleSphere } from "@/components/particle-sphere";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Waveform } from "@/components/waveform";
 import { effectNames } from "@/lib/effects";
-import { useHistory } from "@/lib/history";
+import { removeFromHistory, useHistory, type HistoryItem } from "@/lib/history";
 import { EASE_OUT } from "@/lib/use-entrance";
 import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
@@ -130,14 +150,38 @@ function ClampedTake({ text, list }: { text: string; list: boolean }) {
   );
 }
 
+function DeleteTake({ label, onDelete }: { label: string; onDelete: () => void }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="icon" aria-label={`Delete ${label}`}>
+          <Trash2Icon />
+        </Button>
+      </DialogTrigger>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Delete this take?</DialogTitle>
+          <DialogDescription>
+            It will be removed from this browser for good. Download it first if you want to keep it.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">Cancel</Button>
+          </DialogClose>
+          <Button onClick={onDelete}>Delete</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function History() {
-  const items = useHistory();
+  const restored = useHistory();
+  const items = restored ?? [];
   const [query, setQuery] = useState("");
   const [voiceId, setVoiceId] = useState("all");
   const [layout, setLayout] = useState(storedLayout);
-  // Takes whose tint has played. Cache Components keeps the page alive between visits, and showing it again would
-  // replay the tint on every card still carrying the class.
-  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const player = usePlayer();
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
   const theme = useTheme();
@@ -170,6 +214,17 @@ export function History() {
     player.seek(ms);
   }
 
+  function remove(item: HistoryItem) {
+    if (item.url === currentUrl) {
+      player.pause();
+      setCurrentUrl(null);
+    }
+    removeFromHistory(item);
+  }
+
+  // A moment, while the stored takes are read back; rendering the empty state meanwhile would flash it.
+  if (!restored) return null;
+
   if (items.length === 0) {
     return (
       <main className="page-container flex flex-1 flex-col px-4 py-7 sm:px-7">
@@ -190,8 +245,8 @@ export function History() {
             </span>
           </div>
           <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-2">
-            <ClockIcon className="size-3.5 shrink-0" />
-            Kept for this session only. Reloading the page clears it, so download anything you want to keep.
+            <HardDriveIcon className="size-3.5 shrink-0" />
+            Saved in this browser only. Clearing its site data deletes it, so download anything you want to keep for good.
           </p>
         </div>
         <div className="flex items-center gap-2 max-sm:w-full">
@@ -268,21 +323,15 @@ export function History() {
               const played = item.url === currentUrl ? player.time : 0;
               const time = Date.now() - item.createdAt < 60_000 ? "Just now" : TIME.format(item.createdAt);
               const hasEffects = effectNames(item.effects).length > 0;
-              const isNew = !seen.has(item.url);
               return (
                 // Only the layout switch animates; navigation and filtering swap the cards instantly.
                 <ViewTransition key={item.url} default="none" update="history-take">
                   <li
-                    onAnimationEnd={(event) => {
-                      // Animations inside the card bubble up here too.
-                      if (event.target === event.currentTarget) setSeen((urls) => new Set(urls).add(item.url));
-                    }}
                     className={cn(
                       "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition-[border-color,box-shadow] duration-200 hover:shadow-around",
                       list &&
                         "md:grid md:grid-cols-[170px_minmax(0,1fr)_auto] md:items-center md:has-[[aria-expanded=true]]:items-start md:gap-6 md:py-4 xl:grid-cols-[220px_minmax(0,1fr)_auto] xl:gap-8",
                       isPlaying && "border-ink shadow-around",
-                      isNew && "animate-enter-tint motion-reduce:animate-none",
                     )}
                   >
                     <div className="flex items-center gap-3">
@@ -350,6 +399,8 @@ export function History() {
                           <DownloadIcon />
                         </a>
                       </Button>
+
+                      <DeleteTake label={`${shortName(item.voice)}, ${duration}`} onDelete={() => remove(item)} />
                     </div>
                   </li>
                 </ViewTransition>

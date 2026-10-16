@@ -60,13 +60,6 @@
     }
   }
 
-  --animate-enter-tint: enter-tint 1.2s ease-out;
-  @keyframes enter-tint {
-    from {
-      background-color: var(--word-tint);
-    }
-  }
-
   /* A quarter-width segment crossing its track: -100% to 400% of its own width. */
   --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
   @keyframes indeterminate {
