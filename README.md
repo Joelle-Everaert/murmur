@@ -55,7 +55,7 @@ pnpm dev
 
 Then open [http://localhost:343](http://localhost:343).
 
-Add `MOCK_TTS=1` to `.env.local` to test generation without spending characters: after a 3s wait, `/api/tts/timestamps` returns the chosen voice's preview instead of your text, with word timings paced at 15 characters a second.
+Add `MOCK_TTS=1` to `.env.local` to test generation without spending characters (`pnpm dev` only, production ignores it): after a 3s wait, `/api/tts/timestamps` returns the chosen voice's preview instead of your text, with word timings paced at 15 characters a second.
 
 | Route | What it shows |
 | --- | --- |

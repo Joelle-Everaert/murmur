@@ -119,34 +119,7 @@ function speechInit({ text, audio_effects }: SpeechRequest): RequestInit {
   };
 }
 
-// Long enough to watch the generating state.
-const MOCK_DELAY_MS = 3000;
-// Roughly the pace of speech, so the word highlight runs through the preview without real timings.
-const MOCK_CHARS_PER_SECOND = 15;
-
-// The voice's preview stands in for the speech: real audio for the player and the sphere, without spending characters.
-async function mockSpeech({ text, voice_id }: SpeechRequest) {
-  await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
-  const voice = (await listVoices()).find(
-    (voice) => voice.voice_id === voice_id,
-  );
-  if (!voice?.preview_url) throw new ElevenLabsError("voice_not_found", 404);
-  const response = await fetch(voice.preview_url).catch(() => {
-    throw new ElevenLabsError("network", 502);
-  });
-  const characters = [...text];
-  return {
-    audio: Buffer.from(await response.arrayBuffer()).toString("base64"),
-    words: groupWords({
-      characters,
-      character_start_times_seconds: characters.map((_, i) => i / MOCK_CHARS_PER_SECOND),
-      character_end_times_seconds: characters.map((_, i) => (i + 1) / MOCK_CHARS_PER_SECOND),
-    }),
-  };
-}
-
 export async function speakWithTimestamps(speech: SpeechRequest) {
-  if (process.env.MOCK_TTS) return mockSpeech(speech);
   const response = await request(
     `/v1/text-to-speech/${encodeURIComponent(speech.voice_id)}/with-timestamps?output_format=${OUTPUT_FORMAT}`,
     speechInit(speech),
