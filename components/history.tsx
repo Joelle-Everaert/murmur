@@ -281,7 +281,7 @@ export function History() {
                       "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition-[border-color,box-shadow] duration-200 hover:shadow-around",
                       list &&
                         "md:grid md:grid-cols-[170px_minmax(0,1fr)_auto] md:items-center md:has-[[aria-expanded=true]]:items-start md:gap-6 md:py-4 xl:grid-cols-[220px_minmax(0,1fr)_auto] xl:gap-8",
-                      isPlaying && "border-cobalt shadow-around",
+                      isPlaying && "border-ink shadow-around",
                       isNew && "animate-enter-tint motion-reduce:animate-none",
                     )}
                   >
@@ -323,7 +323,7 @@ export function History() {
                         size="icon"
                         onClick={() => toggle(item.url)}
                         aria-label={`${isPlaying ? "Pause" : "Play"} ${shortName(item.voice)}, ${duration}`}
-                        className={cn("cursor-pointer", isPlaying && "border-cobalt bg-cobalt text-paper hover:bg-cobalt hover:text-paper")}
+                        className="cursor-pointer"
                       >
                         {isPlaying ? <PauseIcon className="size-3 fill-current" /> : <PlayIcon className="size-3 fill-current" />}
                       </Button>
@@ -339,7 +339,7 @@ export function History() {
                         className={cn("flex-1", list && "md:w-28 md:flex-none xl:w-[168px]")}
                       />
 
-                      <span className={cn("w-9 text-right font-mono text-sm text-ink-2", isPlaying && "text-cobalt")}>{duration}</span>
+                      <span className="w-9 text-right font-mono text-sm text-ink-2">{duration}</span>
 
                       <Button asChild variant="outline" size="icon">
                         <a
