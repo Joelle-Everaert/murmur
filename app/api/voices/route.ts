@@ -1,11 +1,12 @@
 import { connection } from "next/server";
-import { errorResponse, listVoices } from "@/lib/elevenlabs";
+import { apiKey, errorResponse, listVoices } from "@/lib/elevenlabs";
 
-export async function GET() {
+// Settings also calls it with the visitor's key, to check that key before saving it: listing voices costs nothing.
+export async function GET(request: Request) {
   // Request time only: a build-time prerender would need the key and could freeze an error into the static output.
   await connection();
   try {
-    return Response.json(await listVoices());
+    return Response.json(await listVoices(apiKey(request)));
   } catch (error) {
     return errorResponse(error);
   }

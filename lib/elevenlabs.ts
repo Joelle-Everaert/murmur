@@ -27,8 +27,12 @@ export function errorResponse(error: unknown) {
   return Response.json({ code }, { status });
 }
 
-async function request(path: string, init?: RequestInit) {
-  const key = process.env.ELEVENLABS_API_KEY;
+// The visitor's own key, sent by the browser, or the site's. Never stored or logged.
+export function apiKey(request: Request) {
+  return request.headers.get("x-elevenlabs-key") || process.env.ELEVENLABS_API_KEY;
+}
+
+async function request(key: string | undefined, path: string, init?: RequestInit) {
   if (!key) throw new ElevenLabsError("missing_api_key", 401);
 
   let response: Response;
@@ -57,8 +61,8 @@ const capitalize = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
 // Not "use cache": an error thrown across that boundary loses its class, so every failure would read as `unknown`.
-export async function listVoices(): Promise<Voice[]> {
-  const response = await request("/v2/voices?page_size=100&voice_type=default");
+export async function listVoices(key: string | undefined): Promise<Voice[]> {
+  const response = await request(key, "/v2/voices?page_size=100&voice_type=default");
   const { voices }: { voices: ApiVoice[] } = await response.json();
   return voices.map(({ voice_id, name, labels = {}, preview_url }) => ({
     voice_id,
@@ -119,8 +123,9 @@ function speechInit({ text, audio_effects }: SpeechRequest): RequestInit {
   };
 }
 
-export async function speakWithTimestamps(speech: SpeechRequest) {
+export async function speakWithTimestamps(speech: SpeechRequest, key: string | undefined) {
   const response = await request(
+    key,
     `/v1/text-to-speech/${encodeURIComponent(speech.voice_id)}/with-timestamps?output_format=${OUTPUT_FORMAT}`,
     speechInit(speech),
   );

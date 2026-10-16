@@ -4,11 +4,17 @@
 import type { ReactNode } from "react";
 import { EmptyHistory } from "@/components/empty-history";
 import { NotFoundMessage } from "@/components/not-found-message";
-import { StageError, type ApiError } from "@/components/stage-error";
+import { FreeGenerationsUsed, StageError, type ApiError } from "@/components/stage-error";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { VoiceCardsLoading } from "@/components/voice-picker";
 
-const ERRORS: ApiError[] = [{ code: "network" }, { code: "unknown" }];
+const ERRORS: ApiError[] = [
+  { code: "network" },
+  { code: "unknown" },
+  { code: "invalid_api_key" },
+  { code: "insufficient_credits" },
+  { code: "insufficient_permissions" },
+];
 
 function Card({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -45,6 +51,10 @@ export default function StatesPage() {
 
         <Card label="404">
           <NotFoundMessage />
+        </Card>
+
+        <Card label="free generations used">
+          <FreeGenerationsUsed onAddKey={() => {}} />
         </Card>
 
         {ERRORS.map((error) => (

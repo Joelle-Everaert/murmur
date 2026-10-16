@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { DownloadIcon, LoaderCircleIcon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { EffectsSummary } from "@/components/effects-summary";
@@ -8,13 +8,15 @@ import { EffectsCard } from "@/components/effects-card";
 import { ExampleChips } from "@/components/example-chips";
 import { Skeleton } from "@/components/loading";
 import { ParticleSphere } from "@/components/particle-sphere";
-import { StageError } from "@/components/stage-error";
+import { openSettings } from "@/components/settings-dialog";
+import { FreeGenerationsUsed, StageError } from "@/components/stage-error";
 import { SpokenText } from "@/components/spoken-text";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { VoicePicker } from "@/components/voice-picker";
 import { Waveform } from "@/components/waveform";
+import { useApiKey, useFreeLeft } from "@/lib/api-key";
 import type { AudioEffects } from "@/lib/effects";
 import { EASE_OUT, useEntrance } from "@/lib/use-entrance";
 import { usePlayer } from "@/lib/use-player";
@@ -42,6 +44,37 @@ const EXAMPLES = {
 // Voice tags from ElevenLabs' v4 prompting guide, which warns that its experimental ones vary between voices.
 const TAGS = ["[laughs]", "[giggle]", "[whispers]", "[sighs]", "[excited]"];
 
+function Usage({ apiKey, left }: { apiKey: string | null; left: number | null }) {
+  // The server can't read the count; the line keeps its height until the browser can.
+  if (left === null) return <p className="mt-2.5 h-4" />;
+  return (
+    <p className="mt-2.5 flex justify-center gap-1.5 text-xs text-ink-2">
+      <span>
+        {apiKey ? (
+          "Using your ElevenLabs key"
+        ) : left === 0 ? (
+          "No free generations left"
+        ) : left === 1 ? (
+          "Last free generation"
+        ) : (
+          <>
+            <span className="font-mono">{left}</span> free generations left
+          </>
+        )}
+      </span>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        onClick={() => openSettings()}
+        aria-haspopup="dialog"
+        className="cursor-pointer rounded-sm font-medium text-ink underline-offset-3 outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ink"
+      >
+        {apiKey ? "Settings" : "Add your key"}
+      </button>
+    </p>
+  );
+}
+
 export function Studio() {
   const [text, setText] = useState("");
   const voices = useVoices();
@@ -51,6 +84,11 @@ export function Studio() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [effects, setEffects] = useState<AudioEffects>({});
   const { speech, generating, error, generate, cancel } = useGenerateSpeech();
+  const apiKey = useApiKey();
+  const freeLeft = useFreeLeft();
+  const outOfFree = !apiKey && freeLeft === 0;
+  // Set by a Generate with no free generation left, rather than as soon as the last one lands, so that take still plays.
+  const [blocked, setBlocked] = useState(false);
   const generateRef = useRef<HTMLButtonElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const player = usePlayer();
@@ -78,6 +116,13 @@ export function Studio() {
   const stageEffects = stage?.effects ?? effects;
   const spokenWords = player.playing && stage?.words.length ? stage.words : null;
   const voicesLoading = !stageVoice && voices.isPending;
+  // Loaded for its duration before the first play, whether it was just generated, restored after a reload, or the next
+  // one after a delete from History.
+  const stageUrl = stage?.url;
+  const load = useEffectEvent((url: string) => player.load(url));
+  useEffect(() => {
+    if (stageUrl) load(stageUrl);
+  }, [stageUrl]);
   const status = voicesLoading
     ? "loading"
     : generating
@@ -100,12 +145,10 @@ export function Studio() {
 
   async function generateSpeech() {
     if (!voice || generating) return;
+    if (outOfFree) return setBlocked(true);
     player.pause();
     const generated = await generate(text, voice, effects);
-    if (generated) {
-      player.load(generated.url);
-      setSweepUrl(generated.url);
-    }
+    if (generated) setSweepUrl(generated.url);
   }
 
   return (
@@ -228,52 +271,57 @@ export function Studio() {
         <EffectsCard value={effects} onChange={setEffects} disabled={generating} />
 
         {/* Mobile: pinned to the bottom of the screen while the column scrolls under it. */}
-        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-4">
-          {/* aria-disabled rather than disabled while generating: a disabled button drops its focus to <body>. */}
-          <Button
-            ref={generateRef}
-            size="lg"
-            disabled={!text.trim() || tooLong || !voice}
-            aria-disabled={generating}
-            aria-busy={generating}
-            onClick={generateSpeech}
-            className={cn("h-13 flex-1 text-base", generating && "pointer-events-none bg-muted text-ink")}
-          >
-            {generating ? (
-              <>
-                <LoaderCircleIcon className="text-ink-3 animate-spin motion-reduce:animate-none" />
-                Generating…
-              </>
-            ) : speech ? (
-              "Generate again"
-            ) : (
-              "Generate speech"
-            )}
-          </Button>
-          <AnimatePresence initial={false}>
-            {generating && (
-              <motion.div key="cancel" {...cancelEntrance} className="shrink-0">
-                <Button
-                  variant="outline"
-                  size="lg"
-                  onClick={() => {
-                    cancel();
-                    // Cancel unmounts, which would leave the focus on <body>.
-                    generateRef.current?.focus();
-                  }}
-                  // The gap as a margin inside the clip, so it opens and closes with the width.
-                  className="ml-2.5 h-13 px-6 text-base"
-                >
-                  Cancel
-                </Button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+        <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:px-7 lg:static lg:mx-0 lg:mt-auto lg:bg-transparent lg:p-0 lg:pt-4">
+          <div className="flex">
+            {/* aria-disabled rather than disabled while generating: a disabled button drops its focus to <body>. */}
+            <Button
+              ref={generateRef}
+              size="lg"
+              disabled={!text.trim() || tooLong || !voice}
+              aria-disabled={generating}
+              aria-busy={generating}
+              onClick={generateSpeech}
+              className={cn("h-13 flex-1 text-base", generating && "pointer-events-none bg-muted text-ink")}
+            >
+              {generating ? (
+                <>
+                  <LoaderCircleIcon className="text-ink-3 animate-spin motion-reduce:animate-none" />
+                  Generating…
+                </>
+              ) : speech ? (
+                "Generate again"
+              ) : (
+                "Generate speech"
+              )}
+            </Button>
+            <AnimatePresence initial={false}>
+              {generating && (
+                <motion.div key="cancel" {...cancelEntrance} className="shrink-0">
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    onClick={() => {
+                      cancel();
+                      // Cancel unmounts, which would leave the focus on <body>.
+                      generateRef.current?.focus();
+                    }}
+                    // The gap as a margin inside the clip, so it opens and closes with the width.
+                    className="ml-2.5 h-13 px-6 text-base"
+                  >
+                    Cancel
+                  </Button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+          <Usage apiKey={apiKey} left={freeLeft} />
         </div>
       </section>
 
       <section className="flex min-h-[480px] flex-col overflow-hidden rounded-lg border bg-surface max-lg:order-first max-lg:min-h-0">
-        {error ? (
+        {blocked && outOfFree ? (
+          <FreeGenerationsUsed onAddKey={() => openSettings(generateRef.current)} />
+        ) : error ? (
           <StageError error={error} onRetry={generateSpeech} />
         ) : (
           <>
