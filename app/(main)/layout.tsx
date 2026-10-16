@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LogoMark } from "@/components/logo-mark";
+import { SettingsButton, SettingsDialog } from "@/components/settings-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Nav } from "./nav";
 
@@ -13,18 +14,21 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
             className="flex items-center gap-2.5 rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ink"
           >
             <LogoMark className="size-7" />
-            <span className="text-lg font-medium tracking-tight">Murmur</span>
+            {/* Below 420px the wordmark would push the header's buttons off the screen; the logo alone stays. */}
+            <span className="text-lg font-medium tracking-tight max-[420px]:sr-only">Murmur</span>
           </Link>
 
           <Nav />
 
-          <div className="ml-auto">
+          <div className="ml-auto flex gap-2">
+            <SettingsButton />
             <ThemeToggle />
           </div>
         </div>
       </header>
 
       {children}
+      <SettingsDialog />
     </>
   );
 }
