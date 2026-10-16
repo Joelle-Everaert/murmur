@@ -1,8 +1,9 @@
 "use client";
 
 import { startTransition, useEffect, useRef, useState, ViewTransition } from "react";
+import { flushSync } from "react-dom";
 import { ChevronDownIcon, ClockIcon, DownloadIcon, LayoutGridIcon, ListIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
-import { motion } from "motion/react";
+import { animate, useReducedMotion } from "motion/react";
 import { EffectsSummary } from "@/components/effects-summary";
 import { EmptyHistory } from "@/components/empty-history";
 import { FilterSelect } from "@/components/filter-select";
@@ -11,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Waveform } from "@/components/waveform";
 import { effectNames } from "@/lib/effects";
 import { useHistory } from "@/lib/history";
-import { useEntrance } from "@/lib/use-entrance";
+import { EASE_OUT } from "@/lib/use-entrance";
 import { usePlayer } from "@/lib/use-player";
 import { cn, formatSeconds } from "@/lib/utils";
 import { useTheme } from "@/lib/use-theme";
@@ -60,12 +61,17 @@ function ClampedTake({ text, list }: { text: string; list: boolean }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  const unfolding = useRef<ReturnType<typeof animate>>(null);
+  const reduceMotion = useReducedMotion();
 
-  // Measured only while clamped: once unfolded the text always fits. Switching layout resizes the box, which re-measures.
+  // Measured only while clamped and at rest: unfolded, or mid-animation, the box is taller than the clamp. Switching
+  // layout resizes the box, which re-measures.
   useEffect(() => {
     const element = ref.current;
     if (!element || expanded) return;
-    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    const measure = () => {
+      if (!element.style.maxHeight) setOverflows(element.scrollHeight > element.clientHeight + 1);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     // Sora landing after mount can rewrap the text without resizing the clamped box, which the observer would miss.
@@ -73,14 +79,35 @@ function ClampedTake({ text, list }: { text: string; list: boolean }) {
     return () => observer.disconnect();
   }, [expanded]);
 
+  // The new state is laid out at once to read its height, then an inline max-height eases from the old height to it.
+  function toggle() {
+    const element = ref.current;
+    if (!element) return;
+    unfolding.current?.stop();
+    const from = element.clientHeight;
+    element.style.removeProperty("max-height");
+    flushSync(() => setExpanded(!expanded));
+    const to = element.clientHeight;
+    element.style.maxHeight = `${from}px`;
+    const controls = animate(
+      element,
+      { maxHeight: [`${from}px`, `${to}px`] },
+      reduceMotion ? { duration: 0 } : { duration: 0.3, ease: EASE_OUT },
+    );
+    unfolding.current = controls;
+    controls.then(() => {
+      if (unfolding.current === controls) element.style.removeProperty("max-height");
+    });
+  }
+
   const clamped = overflows && !expanded;
   return (
     <>
       <p
         ref={ref}
         className={cn(
-          "min-h-[calc(1.65em*3)] text-[15px] leading-[1.65] text-pretty",
-          !expanded && "max-h-[calc(1.65em*4)] overflow-hidden",
+          "min-h-[calc(1.65em*3)] overflow-hidden text-[15px] leading-[1.65] text-pretty",
+          !expanded && "max-h-[calc(1.65em*4)]",
           list && "md:min-h-0 md:max-w-[72ch]",
           list && !expanded && "md:max-h-[calc(1.65em*2)]",
           clamped && "[mask-image:linear-gradient(#000_calc(100%-2.3em),transparent)]",
@@ -92,7 +119,7 @@ function ClampedTake({ text, list }: { text: string; list: boolean }) {
         <button
           type="button"
           aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
+          onClick={toggle}
           className="mt-2 flex cursor-pointer items-center gap-1 rounded-sm text-[13px] font-medium text-ink outline-none focus-visible:ring-1 focus-visible:ring-ink"
         >
           {expanded ? "Show less" : "Show more"}
@@ -108,20 +135,12 @@ export function History() {
   const [query, setQuery] = useState("");
   const [voiceId, setVoiceId] = useState("all");
   const [layout, setLayout] = useState(storedLayout);
-  // Rows generated after this enter with the tint; the store only holds this session's takes, so all of them on the first visit.
-  const [since, setSince] = useState(0);
+  // Takes whose tint has played. Cache Components keeps the page alive between visits, and showing it again would
+  // replay the tint on every card still carrying the class.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const player = usePlayer();
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
   const theme = useTheme();
-  // Dealt like cards: each new take drops in tilted and slightly lifted, then lands flat.
-  const entrance = useEntrance(
-    { opacity: 0, y: -20, rotate: -2, scale: 1.04 },
-    { opacity: 1, y: 0, rotate: 0, scale: 1 },
-    { type: "spring", stiffness: 300, damping: 26 },
-  );
-
-  // Runs when Cache Components hides the page, which it keeps alive between visits.
-  useEffect(() => () => setSince(Date.now()), []);
 
   const voices = Map.groupBy(items, (item) => item.voice.voice_id);
   const search = query.trim().toLowerCase();
@@ -249,22 +268,21 @@ export function History() {
               const played = item.url === currentUrl ? player.time : 0;
               const time = Date.now() - item.createdAt < 60_000 ? "Just now" : TIME.format(item.createdAt);
               const hasEffects = effectNames(item.effects).length > 0;
+              const isNew = !seen.has(item.url);
               return (
                 // Only the layout switch animates; navigation and filtering swap the cards instantly.
                 <ViewTransition key={item.url} default="none" update="history-take">
-                  <motion.li
-                    {...entrance}
-                    initial={item.createdAt > since ? entrance.initial : false}
-                    // One after the other, capped so a long first visit doesn't keep the last cards waiting.
-                    transition={{ ...entrance.transition, delay: Math.min(shown.indexOf(item), 11) * 0.06 }}
+                  <li
+                    onAnimationEnd={(event) => {
+                      // Animations inside the card bubble up here too.
+                      if (event.target === event.currentTarget) setSeen((urls) => new Set(urls).add(item.url));
+                    }}
                     className={cn(
-                      // Not a plain `transition`: it would also ease the opacity and transform Motion sets each frame.
-                      "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition-[border-color,box-shadow] duration-200",
+                      "flex flex-col rounded-lg border bg-surface p-[18px] pb-3.5 transition-[border-color,box-shadow] duration-200 hover:shadow-around",
                       list &&
                         "md:grid md:grid-cols-[170px_minmax(0,1fr)_auto] md:items-center md:has-[[aria-expanded=true]]:items-start md:gap-6 md:py-4 xl:grid-cols-[220px_minmax(0,1fr)_auto] xl:gap-8",
-                      isPlaying && "border-cobalt",
-                      isPlaying && (list ? "md:shadow-around" : "shadow-soft"),
-                      item.createdAt > since && "animate-enter-tint motion-reduce:animate-none",
+                      isPlaying && "border-ink shadow-around",
+                      isNew && "animate-enter-tint motion-reduce:animate-none",
                     )}
                   >
                     <div className="flex items-center gap-3">
@@ -305,7 +323,7 @@ export function History() {
                         size="icon"
                         onClick={() => toggle(item.url)}
                         aria-label={`${isPlaying ? "Pause" : "Play"} ${shortName(item.voice)}, ${duration}`}
-                        className={cn("cursor-pointer", isPlaying && "border-cobalt bg-cobalt text-paper hover:bg-cobalt hover:text-paper")}
+                        className="cursor-pointer"
                       >
                         {isPlaying ? <PauseIcon className="size-3 fill-current" /> : <PlayIcon className="size-3 fill-current" />}
                       </Button>
@@ -321,7 +339,7 @@ export function History() {
                         className={cn("flex-1", list && "md:w-28 md:flex-none xl:w-[168px]")}
                       />
 
-                      <span className={cn("w-9 text-right font-mono text-sm text-ink-2", isPlaying && "text-cobalt")}>{duration}</span>
+                      <span className="w-9 text-right font-mono text-sm text-ink-2">{duration}</span>
 
                       <Button asChild variant="outline" size="icon">
                         <a
@@ -333,7 +351,7 @@ export function History() {
                         </a>
                       </Button>
                     </div>
-                  </motion.li>
+                  </li>
                 </ViewTransition>
               );
             })}

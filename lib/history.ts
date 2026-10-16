@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { AudioEffects } from "@/lib/effects";
 import type { Voice } from "@/lib/voices";
+import type { Word } from "@/lib/words";
 
 export type HistoryItem = {
   text: string;
@@ -13,6 +14,8 @@ export type HistoryItem = {
   // Object URL of the mp3.
   url: string;
   peaks: number[];
+  // Empty when ElevenLabs sent no alignment: the text then stays plain while it plays.
+  words: Word[];
 };
 
 export const PEAKS = 200;

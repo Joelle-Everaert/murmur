@@ -46,13 +46,11 @@ export const EFFECT_KINDS = EFFECTS.map(({ kind }) => kind);
 // TODO: each effect was checked alone with eleven_v4; the scenes that combine two or three were never generated.
 export const SCENES: { name: string; effects: AudioEffects }[] = [
   { name: "None", effects: {} },
-  { name: "Phone call", effects: { filter_preset_id: "phone", background_noise_id: "call_center" } },
   { name: "Old radio", effects: { filter_preset_id: "old_radio", environment_id: "small_room" } },
   { name: "Coffee shop", effects: { environment_id: "small_room", background_noise_id: "cafe" } },
   { name: "Concert hall", effects: { environment_id: "hall" } },
   { name: "Interview", effects: { filter_preset_id: "cheap_microphone", environment_id: "street", background_noise_id: "city" } },
   { name: "Forest walk", effects: { environment_id: "forest" } },
-  { name: "Robot", effects: { filter_preset_id: "robot", environment_id: "tunnel" } },
 ];
 
 export function effectNames(effects: AudioEffects) {

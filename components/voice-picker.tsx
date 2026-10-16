@@ -207,20 +207,21 @@ function PickerBody({ current, onChoose }: PickerProps) {
                     size="sm"
                     onClick={() => togglePreview(voice)}
                     aria-label={`${isPreviewing ? "Stop" : "Preview"} ${voice.name}`}
-                    // Below sm: an icon-only button sitting on the bottom-right corner of the tile.
+                    // Below sm: an icon-only button sitting on the bottom-right corner of the tile, drawn at 32px with
+                    // an invisible ring that keeps the touch target at 44px.
                     className={cn(
-                      "font-normal max-sm:absolute max-sm:top-[68px] max-sm:right-3 max-sm:size-11 max-sm:p-0",
+                      "font-normal max-sm:absolute max-sm:top-20 max-sm:right-3 max-sm:size-8 max-sm:p-0 max-sm:pointer-coarse:min-h-0 max-sm:after:absolute max-sm:after:-inset-1.5",
                       isPreviewing && "border-cobalt text-cobalt hover:text-cobalt",
                     )}
                   >
                     {isPreviewing ? (
                       <>
-                        <PauseIcon className="fill-current" />
+                        <PauseIcon className="size-3.5 fill-current max-sm:size-3" />
                         <span className="font-mono max-sm:hidden">{formatSeconds(remaining)}</span>
                       </>
                     ) : (
                       <>
-                        <PlayIcon className="fill-current" />
+                        <PlayIcon className="size-3.5 fill-current max-sm:size-3" />
                         <span className="max-sm:hidden">Preview</span>
                       </>
                     )}

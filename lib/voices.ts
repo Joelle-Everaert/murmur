@@ -17,7 +17,7 @@ export function downloadName(voice: Voice) {
   return `murmur-${shortName(voice).toLowerCase()}.mp3`;
 }
 
-// Max characters per generation, checked by the editor and by /api/tts.
+// Max characters per generation, checked by the editor and by /api/tts/timestamps.
 export const LIMIT = 500;
 
 // Fake speech: ~3 syllables a second, stress drifting slowly.

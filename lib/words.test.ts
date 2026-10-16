@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupWords } from "./words.ts";
+import { currentWord, groupWords } from "./words.ts";
 
 function align(text: string) {
   const characters = [...text];
@@ -27,4 +27,14 @@ test("skips repeated whitespace and keeps punctuation on its word", () => {
 
 test("returns no words for empty text", () => {
   assert.deepEqual(groupWords(align("")), []);
+});
+
+test("finds the word being spoken, holding it through the gap after it", () => {
+  const words = groupWords(align("Hi there"));
+  assert.equal(currentWord(words, 0), 0);
+  assert.equal(currentWord(words, 2.5), 0);
+  assert.equal(currentWord(words, 3), 1);
+  assert.equal(currentWord(words, 20), 1);
+  assert.equal(currentWord(words, -1), -1);
+  assert.equal(currentWord([], 1), -1);
 });
